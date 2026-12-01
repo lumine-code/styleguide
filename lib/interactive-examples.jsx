@@ -1,7 +1,7 @@
 /** @jsx etch.dom */
 const { CompositeDisposable } = require("lumine");
 const etch = require("@lumine-code/etch");
-const dedent = require("dedent");
+const dedent = require("./dedent");
 const CodeBlock = require("./code-block");
 
 class InputDialogExample {

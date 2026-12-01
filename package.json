@@ -37,8 +37,7 @@
     "StyleguideView": "createStyleguideView"
   },
   "dependencies": {
-    "@lumine-code/etch": "github:lumine-code/etch#1d3f2b8886780e738d1aa973e6cc23c91060b926",
-    "dedent": "^1.7.2"
+    "@lumine-code/etch": "github:lumine-code/etch#1d3f2b8886780e738d1aa973e6cc23c91060b926"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
