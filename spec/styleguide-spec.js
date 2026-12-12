@@ -281,12 +281,15 @@ describe("Style Guide", () => {
       jasmine.useRealClock();
       const swatch = await waitForTextColorSwatch(styleGuideView);
       const originalParent = styleGuideView.element.parentNode;
-      styleGuideView.cancelResolvedValuesSchedule();
+      styleGuideView.resolvedValuesFrame.cancel();
       styleGuideView.element.remove();
       swatch.querySelector(".is-value")?.remove();
 
       styleGuideView.scheduleResolvedValues();
-      expect(styleGuideView.connectionObserver instanceof MutationObserver).toBe(true);
+      const observer = styleGuideView.connectionObserver;
+      expect(observer instanceof MutationObserver).toBe(true);
+      styleGuideView.scheduleResolvedValues();
+      expect(styleGuideView.connectionObserver).toBe(observer);
       expect(swatch.querySelector(".is-value")).toBeNull();
 
       originalParent.appendChild(styleGuideView.element);
@@ -294,26 +297,76 @@ describe("Style Guide", () => {
         () => COLOR_PATTERN.test(swatch.querySelector(".is-value")?.textContent),
         "the reconnected view's theme color to resolve",
       );
+      expect(styleGuideView.connectionObserver).toBeNull();
+    });
+
+    it("batches variable measurements in the current document and retires its outstanding frame", async () => {
+      jasmine.useRealClock();
+      const frame = document.createElement("iframe");
+      jasmine.attachToDOM(frame);
+      const owner = frame.contentWindow;
+      const callbacks = [];
+      spyOn(owner, "requestAnimationFrame").and.callFake((callback) => callbacks.push(callback));
+      const cancel = spyOn(owner, "cancelAnimationFrame");
+      const main = lumine.packages.getActivePackage("styleguide").mainModule;
+      const view = main.createStyleguideView({
+        uri: "lumine://styleguide",
+        collapsedSections: styleGuideView.sections
+          .filter((section) => section.name !== "variables")
+          .map((section) => section.name),
+      });
+      try {
+        owner.document.body.style.setProperty("--text-color", "rgb(12, 34, 56)");
+        owner.document.body.appendChild(view.element);
+        view.didAttachToWindow();
+        const swatch = await waitForTextColorSwatch(view);
+        view.scheduleResolvedValues();
+        view.scheduleResolvedValues();
+        expect(callbacks.length).toBe(1);
+        const read = spyOn(owner, "getComputedStyle").and.callThrough();
+        callbacks[0](1);
+        expect(read).toHaveBeenCalled();
+        const label = swatch.querySelector(".is-value");
+        expect(label.textContent).toBe("rgb(12, 34, 56)");
+        const text = label.firstChild;
+        const probe = read.calls.first().args[0];
+        read.calls.reset();
+        view.updateResolvedValues();
+        expect(read.calls.first().args[0]).toBe(probe);
+        expect(label.firstChild).toBe(text);
+
+        view.scheduleResolvedValues();
+        document.body.appendChild(view.element);
+        view.didAttachToWindow();
+        expect(cancel).toHaveBeenCalledWith(2);
+        const update = spyOn(view, "updateResolvedValues").and.callThrough();
+        callbacks[1](2);
+        expect(update).not.toHaveBeenCalled();
+        expect(view.resolvedValuesFrame.pending).toBeTrue();
+        await view.destroy();
+        expect(view.resolvedValuesFrame.pending).toBeFalse();
+        expect(update).not.toHaveBeenCalled();
+      } finally {
+        await view.destroy();
+        frame.remove();
+      }
     });
 
     it("clears scheduled work and listeners idempotently on destroy", async () => {
       await waitForTextColorSwatch(styleGuideView);
-      styleGuideView.cancelResolvedValuesSchedule();
-      const cancel = spyOn(window, "cancelAnimationFrame");
-      const disconnect = jasmine.createSpy("disconnect");
-      styleGuideView.resolvedValuesFrame = 303;
-      styleGuideView.resolvedValuesFrameWindow = window;
-      styleGuideView.connectionObserver = { disconnect };
+      styleGuideView.element.remove();
+      styleGuideView.scheduleResolvedValues();
+      const disconnect = spyOn(styleGuideView.connectionObserver, "disconnect").and.callThrough();
       const schedule = spyOn(styleGuideView, "scheduleResolvedValues").and.callThrough();
       const heading = styleGuideView.element.querySelector(".section-toggle");
 
-      styleGuideView.destroy();
-      styleGuideView.destroy();
+      const destroyed = styleGuideView.destroy();
+      expect(styleGuideView.destroy()).toBe(destroyed);
       heading.click();
+      await destroyed;
 
-      expect(cancel).toHaveBeenCalledWith(303);
-      expect(disconnect).toHaveBeenCalled();
-      expect(styleGuideView.resolvedValuesFrame).toBeNull();
+      expect(disconnect).toHaveBeenCalledTimes(1);
+      expect(styleGuideView.resolvedValuesFrame.pending).toBeFalse();
       expect(styleGuideView.connectionObserver).toBeNull();
       expect(schedule).not.toHaveBeenCalled();
     });

@@ -1,5 +1,5 @@
 /** @jsx etch.dom */
-const { CompositeDisposable, Disposable } = require("lumine");
+const { AnimationFrame, CompositeDisposable, Disposable } = require("lumine");
 const etch = require("@lumine-code/etch");
 const dedent = require("./dedent");
 const CodeBlock = require("./code-block");
@@ -9,6 +9,13 @@ const ExampleSelectListView = require("./example-select-list-view");
 const DataTableExample = require("./example-data-table");
 const ICON_NAMES = require("./icon-names.json");
 const { InputDialogExample, MenuExample, TooltipExample } = require("./interactive-examples");
+
+const VARIABLE_PROPERTIES = {
+  color: "color",
+  "font-family": "fontFamily",
+  length: "width",
+  "line-height": "lineHeight",
+};
 
 class SelectBoxExample {
   constructor({ onDidInitialize } = {}) {
@@ -63,9 +70,9 @@ module.exports = class StyleguideView {
     this.themeVariables = lumine.themes.getVariables();
     etch.initialize(this);
     this.destroyed = false;
-    this.resolvedValuesGeneration = 0;
-    this.resolvedValuesFrame = null;
+    this.resolvedValuesFrame = new AnimationFrame();
     this.connectionObserver = null;
+    this.connectionDocument = null;
     for (const section of this.sections) {
       if (this.collapsedSections.has(section.name)) {
         section.collapse();
@@ -76,7 +83,10 @@ module.exports = class StyleguideView {
 
     // Fill in the resolved value of every theme variable next to its swatch,
     // and keep it current as the active theme changes or sections expand.
-    this.disposables = new CompositeDisposable(lumine.scrollbars.bindNavigation(this.refs.content));
+    this.disposables = new CompositeDisposable(
+      this.resolvedValuesFrame,
+      lumine.scrollbars.bindNavigation(this.refs.content),
+    );
     const focusContent = () => this.refs.content.focus({ preventScroll: true });
     this.element.addEventListener("focus", focusContent);
     this.disposables.add(
@@ -89,7 +99,8 @@ module.exports = class StyleguideView {
   destroy() {
     if (this.destroyed) return this.destructionPromise;
     this.destroyed = true;
-    this.cancelResolvedValuesSchedule();
+    this.disconnectConnectionObserver();
+    this.variableMeasurements = null;
     this.disposables?.dispose();
     const destructions = this.sections.map((section) => section.destroy());
     destructions.push(...Array.from(this.examples, (example) => example.destroy()));
@@ -100,75 +111,36 @@ module.exports = class StyleguideView {
     return this.destructionPromise;
   }
 
-  cancelResolvedValuesSchedule() {
-    this.resolvedValuesGeneration++;
-    const frame = this.resolvedValuesFrame;
-    this.resolvedValuesFrame = null;
-    if (frame != null) this.resolvedValuesFrameWindow.cancelAnimationFrame(frame);
-    this.resolvedValuesFrameWindow = null;
-    this.disconnectConnectionObserver();
-  }
-
-  disconnectConnectionObserver(observer = this.connectionObserver) {
-    if (this.connectionObserver === observer) this.connectionObserver = null;
-    observer?.disconnect();
+  disconnectConnectionObserver() {
+    this.connectionObserver?.disconnect();
+    this.connectionObserver = null;
+    this.connectionDocument = null;
   }
 
   scheduleResolvedValues() {
-    if (this.destroyed || !this.element) return;
-    this.cancelResolvedValuesSchedule();
-    this.scheduleResolvedValuesForGeneration(this.resolvedValuesGeneration);
-  }
-
-  scheduleResolvedValuesForGeneration(generation) {
-    if (this.destroyed || generation !== this.resolvedValuesGeneration) return;
+    if (this.destroyed || !this.refs.variables.loaded) return;
+    const document = this.element.ownerDocument;
     if (!this.element.isConnected) {
-      this.waitForConnection(generation);
+      this.resolvedValuesFrame.cancel();
+      if (this.connectionDocument === document) return;
+      this.disconnectConnectionObserver();
+      if (!document.defaultView) return;
+      const observer = new document.defaultView.MutationObserver(() => {
+        if (this.connectionObserver === observer && this.element.isConnected)
+          this.scheduleResolvedValues();
+      });
+      this.connectionDocument = document;
+      this.connectionObserver = observer;
+      observer.observe(document, { childList: true, subtree: true });
       return;
     }
 
-    let frame;
-    this.resolvedValuesFrameWindow = this.element.ownerDocument.defaultView;
-    frame = this.resolvedValuesFrameWindow.requestAnimationFrame(() => {
-      if (
-        this.destroyed ||
-        generation !== this.resolvedValuesGeneration ||
-        this.resolvedValuesFrame !== frame
-      ) {
-        return;
-      }
-      this.resolvedValuesFrame = null;
-      this.resolvedValuesFrameWindow = null;
-      if (!this.element.isConnected) {
-        this.scheduleResolvedValuesForGeneration(generation);
-        return;
-      }
-      this.updateResolvedValues();
+    this.disconnectConnectionObserver();
+    this.resolvedValuesFrame.schedule(document.defaultView, () => {
+      if (!this.element.isConnected || this.element.ownerDocument !== document)
+        this.scheduleResolvedValues();
+      else this.updateResolvedValues();
     });
-    this.resolvedValuesFrame = frame;
-  }
-
-  waitForConnection(generation) {
-    let observer;
-    const finish = () => {
-      if (
-        this.destroyed ||
-        generation !== this.resolvedValuesGeneration ||
-        this.connectionObserver !== observer
-      ) {
-        this.disconnectConnectionObserver(observer);
-        return;
-      }
-      if (this.element.isConnected) {
-        this.disconnectConnectionObserver(observer);
-        this.scheduleResolvedValuesForGeneration(generation);
-      }
-    };
-    const document = this.element.ownerDocument;
-    observer = new document.defaultView.MutationObserver(finish);
-    this.connectionObserver = observer;
-    observer.observe(document, { childList: true, subtree: true });
-    finish();
   }
 
   serialize() {
@@ -240,7 +212,11 @@ module.exports = class StyleguideView {
 
         <main className="styleguide-sections" ref="content" tabIndex="-1">
           <StyleguideSection
+            ref="variables"
             onDidInitialize={this.didInitializeSection.bind(this)}
+            onDidExpandOrCollapseSection={(section) => {
+              if (!section.collapsed) this.scheduleResolvedValues();
+            }}
             name="variables"
             title="Variables"
           >
@@ -1474,59 +1450,63 @@ module.exports = class StyleguideView {
     );
   }
 
-  // Label every variable swatch with the value the active theme resolves it
-  // to. A hidden probe element resolves each `var()` to a used value (an
-  // actual color / length / font family), which also works while a section is
-  // collapsed.
+  // The section keeps its rows once expanded. Its probes can be reused across
+  // theme changes because their var() references resolve on each attachment.
+  createVariableMeasurements(document) {
+    const rows = this.refs.variables.element.querySelectorAll("[data-var]");
+    if (!rows.length) return null;
+
+    const probes = document.createElement("div");
+    probes.style.cssText = "display:contents;visibility:hidden;pointer-events:none";
+    const measurements = Array.from(rows, (row) => {
+      const { var: name, type } = row.dataset;
+      const property = VARIABLE_PROPERTIES[type];
+      const probe = document.createElement("span");
+      probe.style.cssText = "position:absolute;display:block";
+      if (type === "line-height") probe.style.fontSize = "var(--editor-font-size)";
+      if (property) probe.style[property] = `var(--${name})`;
+      probes.appendChild(probe);
+      return { row, name, property, probe };
+    });
+    return { probes, measurements };
+  }
+
+  // Keep the probes outside the collapsible section and read every value
+  // before changing any labels to avoid a layout pass per width.
   updateResolvedValues() {
     const container = this.element;
     if (this.destroyed || !container?.isConnected) return;
-
-    const probe = document.createElement("span");
-    probe.style.cssText = "position:absolute;visibility:hidden;pointer-events:none;display:block;";
-    container.appendChild(probe);
+    const document = container.ownerDocument;
+    const owner = document.defaultView;
+    if (!owner) return;
+    if (this.variableMeasurements?.probes.ownerDocument !== document)
+      this.variableMeasurements = this.createVariableMeasurements(document);
+    if (!this.variableMeasurements) return;
+    const { probes, measurements } = this.variableMeasurements;
+    container.appendChild(probes);
     try {
-      for (const el of container.querySelectorAll("[data-var]")) {
-        const name = el.dataset.var;
-        let value;
-        if (el.dataset.type === "color") {
-          probe.style.color = `var(--${name})`;
-          value = getComputedStyle(probe).color;
-          probe.style.color = "";
-        } else if (el.dataset.type === "font-family") {
-          probe.style.fontFamily = `var(--${name})`;
-          value = getComputedStyle(probe).fontFamily;
-          probe.style.fontFamily = "";
-        } else if (el.dataset.type === "length") {
-          probe.style.width = `var(--${name})`;
-          value = getComputedStyle(probe).width;
-          probe.style.width = "";
-        } else if (el.dataset.type === "line-height") {
-          probe.style.fontSize = "var(--editor-font-size)";
-          probe.style.lineHeight = `var(--${name})`;
-          value = getComputedStyle(probe).lineHeight;
-          probe.style.lineHeight = "";
-          probe.style.fontSize = "";
-        } else {
-          value = getComputedStyle(probe).getPropertyValue(`--${name}`).trim();
-        }
-
-        let label = el.querySelector(":scope > .is-value");
-        if (!label) {
-          label = document.createElement("span");
-          label.className = "is-value";
-          el.insertBefore(label, el.querySelector(":scope > .is-description"));
-        }
-        label.textContent = value;
+      for (const measurement of measurements) {
+        const { name, property, probe } = measurement;
+        const style = owner.getComputedStyle(probe);
+        measurement.value = property ? style[property] : style.getPropertyValue(`--${name}`).trim();
       }
     } finally {
-      container.removeChild(probe);
+      probes.remove();
+    }
+
+    for (const { row, value } of measurements) {
+      let label = row.querySelector(":scope > .is-value");
+      if (!label) {
+        label = document.createElement("span");
+        label.className = "is-value";
+        row.insertBefore(label, row.querySelector(":scope > .is-description"));
+      }
+      if (label.textContent !== value) label.textContent = value;
     }
   }
 
   didInitializeSection(section) {
     this.sections.push(section);
-    section.onDidExpandOrCollapseSection = () => this.scheduleResolvedValues();
   }
 
   didInitializeExample(example) {
