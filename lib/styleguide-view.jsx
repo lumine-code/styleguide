@@ -62,6 +62,8 @@ class SelectBoxExample {
 }
 
 module.exports = class StyleguideView {
+  static singletonKey = "styleguide:main";
+
   constructor(props) {
     this.uri = props.uri;
     this.collapsedSections = props.collapsedSections ? new Set(props.collapsedSections) : new Set();
@@ -160,7 +162,7 @@ module.exports = class StyleguideView {
   }
 
   getSingletonKey() {
-    return "styleguide:main";
+    return StyleguideView.singletonKey;
   }
 
   update() {
