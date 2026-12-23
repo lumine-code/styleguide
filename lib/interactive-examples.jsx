@@ -7,6 +7,13 @@ const CodeBlock = require("./code-block");
 class InputDialogExample {
   constructor({ onDidInitialize } = {}) {
     this.destroyed = false;
+    this.build();
+    etch.initialize(this);
+    this.refs.host.appendChild(this.dialog.getElement());
+    onDidInitialize?.(this);
+  }
+
+  build() {
     this.code = dedent`
       const dialog = lumine.workspace.buildInputDialog({
         placeholderText: 'Example name',
@@ -65,9 +72,6 @@ class InputDialogExample {
         },
       ],
     });
-    etch.initialize(this);
-    this.refs.host.appendChild(this.dialog.getElement());
-    onDidInitialize?.(this);
   }
 
   submit() {
@@ -77,7 +81,7 @@ class InputDialogExample {
 
   reset() {
     if (this.destroyed) return;
-    this.dialog.setQuery("");
+    this.dialog.reset();
     return this.dialog.clearStatus();
   }
 
@@ -111,6 +115,55 @@ class InputDialogExample {
     this.destroyed = true;
     this.destroyPromise = Promise.all([this.dialog.destroy(), etch.destroy(this)]);
     return this.destroyPromise;
+  }
+}
+
+class NamedFieldsExample extends InputDialogExample {
+  build() {
+    this.code = dedent`
+      const dialog = lumine.workspace.buildInputDialog({
+        fields: [
+          {
+            id: 'name',
+            placeholderText: 'Name',
+            infoMessage: 'Enter a project name.',
+            validate: value => value.trim() ? null : 'Enter a name.',
+          },
+          {
+            id: 'location',
+            placeholderText: 'Location',
+            infoMessage: 'Choose a destination.',
+            type: 'select',
+            items: ['Projects', 'Examples'],
+          },
+        ],
+      })
+      dialog.onDidConfirm(({ values }) => {
+        dialog.setStatus({ message: values.location + '/' + values.name.trim() })
+      })
+      preview.appendChild(dialog.getElement())
+      submitButton.addEventListener('click', () => dialog.confirm())
+    `;
+    this.dialog = lumine.workspace.buildInputDialog({
+      fields: [
+        {
+          id: "name",
+          placeholderText: "Name",
+          infoMessage: "Enter a project name.",
+          validate: (value) => (value.trim() ? null : "Enter a name."),
+        },
+        {
+          id: "location",
+          placeholderText: "Location",
+          infoMessage: "Choose a destination.",
+          type: "select",
+          items: ["Projects", "Examples"],
+        },
+      ],
+    });
+    this.dialog.onDidConfirm(({ values }) => {
+      this.dialog.setStatus({ message: values.location + "/" + values.name.trim() });
+    });
   }
 }
 
@@ -345,4 +398,4 @@ class TooltipExample {
   }
 }
 
-module.exports = { InputDialogExample, MenuExample, TooltipExample };
+module.exports = { InputDialogExample, NamedFieldsExample, MenuExample, TooltipExample };

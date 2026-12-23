@@ -8,7 +8,12 @@ const StyleguideSection = require("./styleguide-section");
 const ExampleSelectListView = require("./example-select-list-view");
 const DataTableExample = require("./example-data-table");
 const ICON_NAMES = require("./icon-names.json");
-const { InputDialogExample, MenuExample, TooltipExample } = require("./interactive-examples");
+const {
+  InputDialogExample,
+  NamedFieldsExample,
+  MenuExample,
+  TooltipExample,
+} = require("./interactive-examples");
 
 const VARIABLE_PROPERTIES = {
   color: "color",
@@ -1025,6 +1030,11 @@ module.exports = class StyleguideView {
               example uses the same model as a modal hosted by <code>addInputDialog()</code>.
             </p>
             <InputDialogExample onDidInitialize={this.didInitializeExample.bind(this)} />
+            <p>
+              Use <code>fields</code> for several values. Tab and Shift+Tab move between controls.
+              Confirm to validate the form and receive its named values together.
+            </p>
+            <NamedFieldsExample onDidInitialize={this.didInitializeExample.bind(this)} />
           </StyleguideSection>
 
           <StyleguideSection
@@ -1233,10 +1243,11 @@ module.exports = class StyleguideView {
             title="Modals"
           >
             <p>
-              Use <code>addInputDialog()</code> for one text value. Forms with several fields use
-              <code>dialog-form</code> inside a modal with <code>dialog-panel</code>. The shared
-              layout supplies field spacing, status and actions. Use mini editors for text and place
-              Cancel before the primary action on every platform.
+              Use <code>addInputDialog()</code> for prompts and named text or choice fields. For
+              custom controls, use <code>dialog-form</code> inside a modal with{" "}
+              <code>dialog-panel</code>. The shared layout supplies field spacing, status and
+              actions. Use mini editors for text and place Cancel before the primary action on every
+              platform.
             </p>
             {this.renderExampleHTML(dedent`
               <lumine-panel class='modal dialog-panel'>

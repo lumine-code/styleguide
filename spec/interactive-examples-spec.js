@@ -1,6 +1,7 @@
 describe("Styleguide interactive examples", () => {
   let workspaceElement;
   let InputDialogExample;
+  let NamedFieldsExample;
   let MenuExample;
   let TooltipExample;
   let ExampleSelectListView;
@@ -13,7 +14,12 @@ describe("Styleguide interactive examples", () => {
     jasmine.attachToDOM(workspaceElement);
     await lumine.packages.activatePackage("language-text");
     await lumine.packages.activatePackage("styleguide");
-    ({ InputDialogExample, MenuExample, TooltipExample } = require("../lib/interactive-examples"));
+    ({
+      InputDialogExample,
+      NamedFieldsExample,
+      MenuExample,
+      TooltipExample,
+    } = require("../lib/interactive-examples"));
     ExampleSelectListView = require("../lib/example-select-list-view");
     DataTableExample = require("../lib/example-data-table");
     examples = [];
@@ -37,6 +43,7 @@ describe("Styleguide interactive examples", () => {
 
     for (const Example of [
       InputDialogExample,
+      NamedFieldsExample,
       MenuExample,
       TooltipExample,
       ExampleSelectListView,
@@ -47,8 +54,12 @@ describe("Styleguide interactive examples", () => {
       expect(example.element.querySelector(".example-js lumine-text-editor")).not.toBeNull();
     }
 
-    expect(examples[1].popup).toBeNull();
-    expect(examples[3].selectList.getSelectedItem()).toBeNull();
+    expect(examples.find((example) => example instanceof MenuExample).popup).toBeNull();
+    expect(
+      examples
+        .find((example) => example instanceof ExampleSelectListView)
+        .selectList.getSelectedItem(),
+    ).toBeNull();
     focusTarget.remove();
   });
 
@@ -126,6 +137,18 @@ describe("Styleguide interactive examples", () => {
     await example.reset();
     expect(example.dialog.getQuery()).toBe("");
     expect(example.dialog.getStatus()).toBeNull();
+  });
+
+  it("validates and resets the inline form without creating a project", async () => {
+    const example = attach(NamedFieldsExample);
+    example.submit();
+    await example.dialog.update();
+    expect(example.element.querySelector('[role="alert"]').textContent).toBe("Enter a name.");
+    await example.dialog.setValues({ name: "Guide", location: "Examples" });
+    example.submit();
+    expect(example.dialog.getStatus().message).toBe("Examples/Guide");
+    await example.reset();
+    expect(example.dialog.getValues()).toEqual({ name: "", location: "Projects" });
   });
 
   it("confirms a selected row through its declared action", async () => {
