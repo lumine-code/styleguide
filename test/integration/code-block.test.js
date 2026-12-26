@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 describe("Styleguide code blocks", () => {
   let CodeBlock;
   let blocks;
@@ -15,7 +17,7 @@ describe("Styleguide code blocks", () => {
 
   beforeEach(async () => {
     await lumine.packages.activatePackage("language-text");
-    CodeBlock = require("../lib/code-block");
+    CodeBlock = require("../../lib/code-block");
     blocks = [];
   });
 
@@ -23,19 +25,18 @@ describe("Styleguide code blocks", () => {
     for (const block of blocks) block.destroy();
   });
 
-  it("assigns an already available grammar synchronously", async () => {
+  it("assigns an already available grammar synchronously", async (t) => {
     await lumine.packages.activatePackage("language-html");
-    const subscribe = spyOn(lumine.grammars, "onDidAddGrammar").and.callThrough();
+    const subscribe = t.mock.method(lumine.grammars, "onDidAddGrammar");
     const block = createBlock();
 
-    expect(block.editor.getGrammar().scopeName).toBe("text.html.basic");
-    expect(block.editor.getText()).toBe("<div>Hello</div>");
-    expect(block.editor.isReadOnly()).toBe(true);
-    expect(subscribe).not.toHaveBeenCalled();
+    assert.equal(block.editor.getGrammar().scopeName, "text.html.basic");
+    assert.equal(block.editor.getText(), "<div>Hello</div>");
+    assert.equal(block.editor.isReadOnly(), true);
+    assert.equal(subscribe.mock.callCount(), 0);
   });
 
   it("wraps source to the available width without changing it or displaying invisibles", async () => {
-    jasmine.useRealClock();
     lumine.config.set("editor.softWrap", false);
     lumine.config.set("editor.softWrapMinColumn", 120);
     lumine.config.set("editor.softWrapMaxColumn", 20);
@@ -47,7 +48,7 @@ describe("Styleguide code blocks", () => {
     const container = document.createElement("div");
     container.style.cssText = "width: 640px; min-height: 120px;";
     container.appendChild(block.element);
-    jasmine.attachToDOM(container);
+    globalThis.attachToDOM(container);
     const element = block.editor.getElement();
     const component = element.getComponent();
 
@@ -63,11 +64,11 @@ describe("Styleguide code blocks", () => {
     const wideHeight = element.getBoundingClientRect().height;
     const wideWidth = component.getScrollContainerClientWidth();
 
-    expect(block.editor.lineTextForScreenRow(0).length).toBeGreaterThan(20);
-    expect(block.editor.showInvisibles).toBe(false);
-    expect(element.querySelector(".invisible-character")).toBeNull();
-    expect(container.scrollWidth).toBeLessThanOrEqual(container.clientWidth);
-    expect(component.canScrollHorizontally()).toBe(false);
+    assert.ok(block.editor.lineTextForScreenRow(0).length > 20);
+    assert.equal(block.editor.showInvisibles, false);
+    assert.equal(element.querySelector(".invisible-character"), null);
+    assert.ok(container.scrollWidth <= container.clientWidth);
+    assert.equal(component.canScrollHorizontally(), false);
 
     container.style.width = "260px";
     await conditionPromise(() => {
@@ -81,46 +82,46 @@ describe("Styleguide code blocks", () => {
       );
     }, "the narrower code block to reflow and grow in height");
 
-    expect(block.editor.getText()).toBe(code);
-    expect(block.editor.getAutoHeight()).toBe(true);
-    expect(element.getBoundingClientRect().height).toBeGreaterThan(0);
-    expect(element.getScrollWidth()).toBeLessThanOrEqual(element.getWidth());
-    expect(container.scrollWidth).toBeLessThanOrEqual(container.clientWidth);
-    expect(component.canScrollHorizontally()).toBe(false);
-    expect(element.querySelector(".invisible-character")).toBeNull();
+    assert.equal(block.editor.getText(), code);
+    assert.equal(block.editor.getAutoHeight(), true);
+    assert.ok(element.getBoundingClientRect().height > 0);
+    assert.ok(element.getScrollWidth() <= element.getWidth());
+    assert.ok(container.scrollWidth <= container.clientWidth);
+    assert.equal(component.canScrollHorizontally(), false);
+    assert.equal(element.querySelector(".invisible-character"), null);
   });
 
   it("keeps another block's grammar wait alive when one block is destroyed", async () => {
     const discarded = createBlock();
     const live = createBlock();
-    expect(live.editor.getGrammar().scopeName).toBe("text.plain");
+    assert.equal(live.editor.getGrammar().scopeName, "text.plain");
 
     discarded.destroy();
     await lumine.packages.activatePackage("language-html");
 
-    expect(discarded.editor.isDestroyed()).toBe(true);
-    expect(live.editor.getGrammar().scopeName).toBe("text.html.basic");
-    expect(live.grammarSubscription).toBeNull();
+    assert.equal(discarded.editor.isDestroyed(), true);
+    assert.equal(live.editor.getGrammar().scopeName, "text.html.basic");
+    assert.equal(live.grammarSubscription, null);
   });
 
-  it("updates the example's text and classes and waits only for its latest grammar", async () => {
+  it("updates the example's text and classes and waits only for its latest grammar", async (t) => {
     const block = createBlock({ grammarScopeName: "source.js" });
     const previousWait = block.grammarSubscription;
-    const dispose = spyOn(previousWait, "dispose").and.callThrough();
+    const dispose = t.mock.method(previousWait, "dispose");
 
     block.update({
       cssClass: "example-code highlighted",
       code: "<p>Changed</p>",
       grammarScopeName: "text.html.basic",
     });
-    expect(block.editor.getText()).toBe("<p>Changed</p>");
-    expect(block.element.className).toBe("example-code highlighted");
-    expect(dispose).toHaveBeenCalledTimes(1);
+    assert.equal(block.editor.getText(), "<p>Changed</p>");
+    assert.equal(block.element.className, "example-code highlighted");
+    assert.equal(dispose.mock.callCount(), 1);
 
     await lumine.packages.activatePackage("language-javascript");
-    expect(block.editor.getGrammar().scopeName).toBe("text.plain");
+    assert.equal(block.editor.getGrammar().scopeName, "text.plain");
     await lumine.packages.activatePackage("language-html");
-    expect(block.editor.getGrammar().scopeName).toBe("text.html.basic");
+    assert.equal(block.editor.getGrammar().scopeName, "text.html.basic");
   });
 
   it("returns to plain text when the example no longer requests a grammar", async () => {
@@ -129,55 +130,55 @@ describe("Styleguide code blocks", () => {
 
     block.update({ cssClass: "example-text", code: "Plain text", grammarScopeName: null });
 
-    expect(block.editor.getGrammar().scopeName).toBe("text.plain");
-    expect(block.grammarSubscription).toBeNull();
+    assert.equal(block.editor.getGrammar().scopeName, "text.plain");
+    assert.equal(block.grammarSubscription, null);
   });
 
   it("waits again after a previously requested grammar is unloaded", async () => {
     const first = createBlock();
     await lumine.packages.activatePackage("language-html");
-    expect(first.editor.getGrammar().scopeName).toBe("text.html.basic");
+    assert.equal(first.editor.getGrammar().scopeName, "text.html.basic");
     first.destroy();
     await lumine.packages.deactivatePackage("language-html");
 
     const second = createBlock();
-    expect(second.editor.getGrammar().scopeName).toBe("text.plain");
+    assert.equal(second.editor.getGrammar().scopeName, "text.plain");
     await lumine.packages.activatePackage("language-html");
 
-    expect(second.editor.getGrammar().scopeName).toBe("text.html.basic");
+    assert.equal(second.editor.getGrammar().scopeName, "text.html.basic");
   });
 
-  it("destroys its editor and cancels pending grammar work idempotently", () => {
-    const subscribe = spyOn(lumine.grammars, "onDidAddGrammar").and.callThrough();
+  it("destroys its editor and cancels pending grammar work idempotently", (t) => {
+    const subscribe = t.mock.method(lumine.grammars, "onDidAddGrammar");
     const block = createBlock({ grammarScopeName: "source.styleguide-missing" });
     const buffer = block.editor.getBuffer();
-    const callback = subscribe.calls.mostRecent().args[0];
-    const dispose = spyOn(block.grammarSubscription, "dispose").and.callThrough();
-    const destroyEditor = spyOn(block.editor, "destroy").and.callThrough();
-    const assign = spyOn(lumine.grammars, "assignLanguageMode").and.callThrough();
-    jasmine.attachToDOM(block.element);
+    const callback = subscribe.mock.calls.at(-1).arguments[0];
+    const dispose = t.mock.method(block.grammarSubscription, "dispose");
+    const destroyEditor = t.mock.method(block.editor, "destroy");
+    const assign = t.mock.method(lumine.grammars, "assignLanguageMode");
+    globalThis.attachToDOM(block.element);
 
     block.destroy();
     block.destroy();
     callback({ scopeName: "source.styleguide-missing" });
     block.update({ code: "Discarded", grammarScopeName: "text.plain" });
 
-    expect(dispose).toHaveBeenCalledTimes(1);
-    expect(destroyEditor).toHaveBeenCalledTimes(1);
-    expect(buffer.isDestroyed()).toBe(true);
-    expect(lumine.grammars.grammarScoresByBuffer.has(buffer)).toBe(false);
-    expect(block.element.isConnected).toBe(false);
-    expect(assign).not.toHaveBeenCalled();
+    assert.equal(dispose.mock.callCount(), 1);
+    assert.equal(destroyEditor.mock.callCount(), 1);
+    assert.equal(buffer.isDestroyed(), true);
+    assert.equal(lumine.grammars.grammarScoresByBuffer.has(buffer), false);
+    assert.equal(block.element.isConnected, false);
+    assert.equal(assign.mock.callCount(), 0);
   });
 
-  it("cancels its grammar wait when its editor is destroyed directly", () => {
+  it("cancels its grammar wait when its editor is destroyed directly", (t) => {
     const block = createBlock({ grammarScopeName: "source.styleguide-missing" });
-    const dispose = spyOn(block.grammarSubscription, "dispose").and.callThrough();
+    const dispose = t.mock.method(block.grammarSubscription, "dispose");
 
     block.editor.destroy();
 
-    expect(block.destroyed).toBe(true);
-    expect(dispose).toHaveBeenCalledTimes(1);
-    expect(block.grammarSubscription).toBeNull();
+    assert.equal(block.destroyed, true);
+    assert.equal(dispose.mock.callCount(), 1);
+    assert.equal(block.grammarSubscription, null);
   });
 });

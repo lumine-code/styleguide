@@ -1,3 +1,6 @@
+const { describe, beforeEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { isDeepStrictEqual } = require("node:util");
 const COLOR_PATTERN = /^(rgb|rgba|color|oklch|lab|lch|hsl)/;
 
 function textColorSwatch(styleGuideView) {
@@ -20,7 +23,7 @@ describe("Style Guide", () => {
 
   beforeEach(async () => {
     workspaceElement = lumine.views.getView(lumine.workspace);
-    jasmine.attachToDOM(workspaceElement);
+    globalThis.attachToDOM(workspaceElement);
     await lumine.packages.activatePackage("language-text");
     await lumine.packages.activatePackage("styleguide");
   });
@@ -32,11 +35,10 @@ describe("Style Guide", () => {
     });
 
     it("opens the style guide", () => {
-      expect(styleGuideView.element.textContent).toContain("Styleguide");
+      assert.ok(styleGuideView.element.textContent.includes("Styleguide"));
     });
 
     it("closes views owned by the package on deactivation", async () => {
-      jasmine.useRealClock();
       await waitForTextColorSwatch(styleGuideView);
       await conditionPromise(
         () => styleGuideView.element.querySelectorAll("lumine-text-editor").length > 5,
@@ -48,16 +50,19 @@ describe("Style Guide", () => {
       );
       await lumine.packages.deactivatePackage("styleguide");
 
-      expect(lumine.workspace.paneForItem(styleGuideView)).toBeUndefined();
-      expect(styleGuideView.destroyed).toBe(true);
-      expect(editors.every((editor) => editor.isDestroyed())).toBe(true);
+      assert.equal(lumine.workspace.paneForItem(styleGuideView), undefined);
+      assert.equal(styleGuideView.destroyed, true);
+      assert.equal(
+        editors.every((editor) => editor.isDestroyed()),
+        true,
+      );
     });
 
-    it("cancels pending examples when a newly created view is destroyed immediately", async () => {
+    it("cancels pending examples when a newly created view is destroyed immediately", async (t) => {
       await lumine.workspace.paneForItem(styleGuideView).destroyItem(styleGuideView, true);
       await styleGuideView.destroy();
-      const dialog = spyOn(lumine.workspace, "buildInputDialog").and.callThrough();
-      const list = spyOn(lumine.workspace, "buildSelectList").and.callThrough();
+      const dialog = t.mock.method(lumine.workspace, "buildInputDialog");
+      const list = t.mock.method(lumine.workspace, "buildSelectList");
       styleGuideView = lumine.packages
         .getActivePackage("styleguide")
         .mainModule.createStyleguideView({
@@ -66,13 +71,12 @@ describe("Style Guide", () => {
 
       await styleGuideView.destroy();
 
-      expect(dialog).not.toHaveBeenCalled();
-      expect(list).not.toHaveBeenCalled();
-      expect(styleGuideView.element.isConnected).toBe(false);
+      assert.equal(dialog.mock.callCount(), 0);
+      assert.equal(list.mock.callCount(), 0);
+      assert.equal(styleGuideView.element.isConnected, false);
     });
 
     it("assigns a grammar to its editors even if present before the correct grammar is added", async () => {
-      jasmine.useRealClock();
       // Sections render on later animation frames and the grammar assignment
       // happens asynchronously after the language package activates, so poll
       // instead of sleeping for a fixed interval.
@@ -82,7 +86,7 @@ describe("Style Guide", () => {
       );
       const editor = styleGuideView.element.querySelector(".example-html lumine-text-editor");
       const te = editor.getModel();
-      expect(te.getGrammar()?.scopeName).toBe("text.plain");
+      assert.equal(te.getGrammar()?.scopeName, "text.plain");
 
       await lumine.packages.activatePackage("language-html");
       await conditionPromise(
@@ -90,35 +94,35 @@ describe("Style Guide", () => {
         "the HTML grammar to be assigned",
       );
 
-      expect(te.getGrammar()?.scopeName).toBe("text.html.basic");
+      assert.equal(te.getGrammar()?.scopeName, "text.html.basic");
     });
 
     it("documents every public variable and its contract metadata", async () => {
-      jasmine.useRealClock();
       await waitForTextColorSwatch(styleGuideView);
       const variableNames = Array.from(
         styleGuideView.element.querySelectorAll('[data-name="variables"] [data-var]'),
       ).map((el) => el.dataset.var);
 
       const definitions = lumine.themes.getVariables();
-      expect(variableNames.slice().sort()).toEqual(definitions.map(({ name }) => name).sort());
-      expect(new Set(variableNames).size).toBe(definitions.length);
+      assert.deepEqual(variableNames.slice().sort(), definitions.map(({ name }) => name).sort());
+      assert.equal(new Set(variableNames).size, definitions.length);
       for (const definition of definitions) {
         const row = styleGuideView.element.querySelector(`[data-var="${definition.name}"]`);
-        expect(row.dataset.type).toBe(definition.type);
-        expect(row.dataset.scope).toBe(definition.scope);
-        expect(row.querySelector(".is-description").textContent).toBe(definition.description);
-        expect(row.parentElement.classList.contains("variable-colors")).toBe(
+        assert.equal(row.dataset.type, definition.type);
+        assert.equal(row.dataset.scope, definition.scope);
+        assert.equal(row.querySelector(".is-description").textContent, definition.description);
+        assert.equal(
+          row.parentElement.classList.contains("variable-colors"),
           definition.type === "color",
         );
-        expect(row.parentElement.classList.contains("variable-values")).toBe(
+        assert.equal(
+          row.parentElement.classList.contains("variable-values"),
           definition.type !== "color",
         );
       }
     });
 
     it("resolves each value according to its type, including unitless values", async () => {
-      jasmine.useRealClock();
       await waitForTextColorSwatch(styleGuideView);
       const stylesheet = lumine.styles.addStyleSheet(
         `:root {
@@ -136,20 +140,19 @@ describe("Style Guide", () => {
         styleGuideView.updateResolvedValues();
         const value = (name) =>
           styleGuideView.element.querySelector(`[data-var="${name}"] > .is-value`).textContent;
-        expect(value("text-color")).toBe("rgb(12, 34, 56)");
-        expect(value("ui-font-size")).toBe("17px");
-        expect(value("ui-border-radius")).toBe("7px");
-        expect(value("ui-font-family")).toContain("Contract Font");
-        expect(value("prose-line-height")).toBe("1.75");
-        expect(value("overlay-backdrop-opacity")).toBe("0.42");
-        expect(value("use-custom-controls")).toBe("false");
+        assert.equal(value("text-color"), "rgb(12, 34, 56)");
+        assert.equal(value("ui-font-size"), "17px");
+        assert.equal(value("ui-border-radius"), "7px");
+        assert.ok(value("ui-font-family").includes("Contract Font"));
+        assert.equal(value("prose-line-height"), "1.75");
+        assert.equal(value("overlay-backdrop-opacity"), "0.42");
+        assert.equal(value("use-custom-controls"), "false");
       } finally {
         stylesheet.dispose();
       }
     });
 
     it("keeps short values readable in a narrow variable table", async () => {
-      jasmine.useRealClock();
       await waitForTextColorSwatch(styleGuideView);
       styleGuideView.element.style.width = "400px";
       styleGuideView.updateResolvedValues();
@@ -158,12 +161,11 @@ describe("Style Guide", () => {
         const label = styleGuideView.element.querySelector(`[data-var="${name}"] > .is-value`);
         const text = document.createRange();
         text.selectNodeContents(label);
-        expect(text.getClientRects().length).withContext(name).toBe(1);
+        assert.equal(text.getClientRects().length, 1, name);
       }
     });
 
     it("resolves editor line height as a line height and preserves normal", async () => {
-      jasmine.useRealClock();
       await waitForTextColorSwatch(styleGuideView);
       const stylesheet = lumine.styles.addStyleSheet(
         "lumine-workspace { --editor-font-size: 20px; --editor-line-height: 150%; }",
@@ -172,21 +174,20 @@ describe("Style Guide", () => {
       try {
         styleGuideView.updateResolvedValues();
         const row = styleGuideView.element.querySelector('[data-var="editor-line-height"]');
-        expect(row.dataset.type).toBe("line-height");
-        expect(row.querySelector(".is-value").textContent).toBe("30px");
+        assert.equal(row.dataset.type, "line-height");
+        assert.equal(row.querySelector(".is-value").textContent, "30px");
         lumine.styles.addStyleSheet("lumine-workspace { --editor-line-height: normal; }", {
           sourcePath: "styleguide-line-height-spec",
           priority: 3,
         });
         styleGuideView.updateResolvedValues();
-        expect(row.querySelector(".is-value").textContent).toBe("normal");
+        assert.equal(row.querySelector(".is-value").textContent, "normal");
       } finally {
         stylesheet.dispose();
       }
     });
 
-    it("refreshes accent labels when the system accent changes and is removed", async () => {
-      jasmine.useRealClock();
+    it("refreshes accent labels when the system accent changes and is removed", async (t) => {
       await waitForTextColorSwatch(styleGuideView);
       styleGuideView.updateResolvedValues();
       const label = styleGuideView.element.querySelector(
@@ -195,10 +196,8 @@ describe("Style Guide", () => {
       const originalValue = label.textContent;
       const originalSource = lumine.config.get("theme.accentSource");
       const originalAccent = lumine.themes.systemAccentColor;
-      spyOn(lumine.themes.applicationDelegate, "invokeApp").and.returnValue(
-        Promise.resolve("#123456"),
-      );
-      const themeSwitch = jasmine.createSpy("theme switch");
+      t.mock.method(lumine.themes.applicationDelegate, "invokeApp", async () => "#123456");
+      const themeSwitch = t.mock.fn();
       const subscription = lumine.themes.onDidChangeActiveThemes(themeSwitch);
       try {
         lumine.config.set("theme.accentSource", "system");
@@ -216,7 +215,7 @@ describe("Style Guide", () => {
         lumine.config.set("theme.accentSource", "theme");
         lumine.themes.applyAccentColor();
         await conditionPromise(() => label.textContent === originalValue, "theme accent restored");
-        expect(themeSwitch).not.toHaveBeenCalled();
+        assert.equal(themeSwitch.mock.callCount(), 0);
       } finally {
         subscription.dispose();
         lumine.config.set("theme.accentSource", originalSource);
@@ -226,7 +225,6 @@ describe("Style Guide", () => {
     });
 
     it("does not auto-select an item in the showcase select list", async () => {
-      jasmine.useRealClock();
       let liveExample;
       await conditionPromise(() => {
         const section = styleGuideView.element.querySelector('[data-name="select-list"]');
@@ -239,24 +237,22 @@ describe("Style Guide", () => {
 
       // A selected item would call scrollIntoViewIfNeeded and scroll the whole
       // styleguide down to this mid-page example on open.
-      expect(liveExample.querySelector(".select-list .selected")).toBeNull();
+      assert.equal(liveExample.querySelector(".select-list .selected"), null);
     });
 
     it("labels each variable swatch with the active theme's resolved value", async () => {
-      jasmine.useRealClock();
       const swatch = await waitForTextColorSwatch(styleGuideView);
       await conditionPromise(
         () => COLOR_PATTERN.test(swatch.querySelector(".is-value")?.textContent),
         "the active theme color to resolve",
       );
       const value = swatch.querySelector(".is-value");
-      expect(value).not.toBeNull();
+      assert.notEqual(value, null);
       // The active theme resolves --text-color to a concrete color.
-      expect(value.textContent).toMatch(COLOR_PATTERN);
+      assert.match(value.textContent, new RegExp(COLOR_PATTERN));
     });
 
     it("resolves variables when expanding a restored collapsed section", async () => {
-      jasmine.useRealClock();
       await lumine.workspace.paneForItem(styleGuideView).destroyItem(styleGuideView, true);
       styleGuideView = lumine.packages
         .getActivePackage("styleguide")
@@ -266,7 +262,7 @@ describe("Style Guide", () => {
         });
       lumine.workspace.getActivePane().addItem(styleGuideView);
       lumine.workspace.getActivePane().activateItem(styleGuideView);
-      expect(textColorSwatch(styleGuideView)).toBeNull();
+      assert.equal(textColorSwatch(styleGuideView), null);
 
       await styleGuideView.expandAll();
       const swatch = await waitForTextColorSwatch(styleGuideView);
@@ -274,11 +270,10 @@ describe("Style Guide", () => {
         () => COLOR_PATTERN.test(swatch.querySelector(".is-value")?.textContent),
         "the expanded section's values to resolve",
       );
-      expect(swatch.querySelector(".is-value").textContent).toMatch(COLOR_PATTERN);
+      assert.match(swatch.querySelector(".is-value").textContent, new RegExp(COLOR_PATTERN));
     });
 
     it("waits for a disconnected view to reconnect before resolving values", async () => {
-      jasmine.useRealClock();
       const swatch = await waitForTextColorSwatch(styleGuideView);
       const originalParent = styleGuideView.element.parentNode;
       styleGuideView.resolvedValuesFrame.cancel();
@@ -287,27 +282,26 @@ describe("Style Guide", () => {
 
       styleGuideView.scheduleResolvedValues();
       const observer = styleGuideView.connectionObserver;
-      expect(observer instanceof MutationObserver).toBe(true);
+      assert.equal(observer instanceof MutationObserver, true);
       styleGuideView.scheduleResolvedValues();
-      expect(styleGuideView.connectionObserver).toBe(observer);
-      expect(swatch.querySelector(".is-value")).toBeNull();
+      assert.equal(styleGuideView.connectionObserver, observer);
+      assert.equal(swatch.querySelector(".is-value"), null);
 
       originalParent.appendChild(styleGuideView.element);
       await conditionPromise(
         () => COLOR_PATTERN.test(swatch.querySelector(".is-value")?.textContent),
         "the reconnected view's theme color to resolve",
       );
-      expect(styleGuideView.connectionObserver).toBeNull();
+      assert.equal(styleGuideView.connectionObserver, null);
     });
 
-    it("batches variable measurements in the current document and retires its outstanding frame", async () => {
-      jasmine.useRealClock();
+    it("batches variable measurements in the current document and retires its outstanding frame", async (t) => {
       const frame = document.createElement("iframe");
-      jasmine.attachToDOM(frame);
+      globalThis.attachToDOM(frame);
       const owner = frame.contentWindow;
       const callbacks = [];
-      spyOn(owner, "requestAnimationFrame").and.callFake((callback) => callbacks.push(callback));
-      const cancel = spyOn(owner, "cancelAnimationFrame");
+      t.mock.method(owner, "requestAnimationFrame", (callback) => callbacks.push(callback));
+      const cancel = t.mock.method(owner, "cancelAnimationFrame", () => {});
       const main = lumine.packages.getActivePackage("styleguide").mainModule;
       const view = main.createStyleguideView({
         uri: "lumine://styleguide",
@@ -322,53 +316,53 @@ describe("Style Guide", () => {
         const swatch = await waitForTextColorSwatch(view);
         view.scheduleResolvedValues();
         view.scheduleResolvedValues();
-        expect(callbacks.length).toBe(1);
-        const read = spyOn(owner, "getComputedStyle").and.callThrough();
+        assert.equal(callbacks.length, 1);
+        const read = t.mock.method(owner, "getComputedStyle");
         callbacks[0](1);
-        expect(read).toHaveBeenCalled();
+        assert.ok(read.mock.callCount() > 0);
         const label = swatch.querySelector(".is-value");
-        expect(label.textContent).toBe("rgb(12, 34, 56)");
+        assert.equal(label.textContent, "rgb(12, 34, 56)");
         const text = label.firstChild;
-        const probe = read.calls.first().args[0];
-        read.calls.reset();
+        const probe = read.mock.calls.at(0).arguments[0];
+        read.mock.resetCalls();
         view.updateResolvedValues();
-        expect(read.calls.first().args[0]).toBe(probe);
-        expect(label.firstChild).toBe(text);
+        assert.equal(read.mock.calls.at(0).arguments[0], probe);
+        assert.equal(label.firstChild, text);
 
         view.scheduleResolvedValues();
         document.body.appendChild(view.element);
         view.didAttachToWindow();
-        expect(cancel).toHaveBeenCalledWith(2);
-        const update = spyOn(view, "updateResolvedValues").and.callThrough();
+        assert.ok(cancel.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [2])));
+        const update = t.mock.method(view, "updateResolvedValues");
         callbacks[1](2);
-        expect(update).not.toHaveBeenCalled();
-        expect(view.resolvedValuesFrame.pending).toBeTrue();
+        assert.equal(update.mock.callCount(), 0);
+        assert.equal(view.resolvedValuesFrame.pending, true);
         await view.destroy();
-        expect(view.resolvedValuesFrame.pending).toBeFalse();
-        expect(update).not.toHaveBeenCalled();
+        assert.equal(view.resolvedValuesFrame.pending, false);
+        assert.equal(update.mock.callCount(), 0);
       } finally {
         await view.destroy();
         frame.remove();
       }
     });
 
-    it("clears scheduled work and listeners idempotently on destroy", async () => {
+    it("clears scheduled work and listeners idempotently on destroy", async (t) => {
       await waitForTextColorSwatch(styleGuideView);
       styleGuideView.element.remove();
       styleGuideView.scheduleResolvedValues();
-      const disconnect = spyOn(styleGuideView.connectionObserver, "disconnect").and.callThrough();
-      const schedule = spyOn(styleGuideView, "scheduleResolvedValues").and.callThrough();
+      const disconnect = t.mock.method(styleGuideView.connectionObserver, "disconnect");
+      const schedule = t.mock.method(styleGuideView, "scheduleResolvedValues");
       const heading = styleGuideView.element.querySelector(".section-toggle");
 
       const destroyed = styleGuideView.destroy();
-      expect(styleGuideView.destroy()).toBe(destroyed);
+      assert.equal(styleGuideView.destroy(), destroyed);
       heading.click();
       await destroyed;
 
-      expect(disconnect).toHaveBeenCalledTimes(1);
-      expect(styleGuideView.resolvedValuesFrame.pending).toBeFalse();
-      expect(styleGuideView.connectionObserver).toBeNull();
-      expect(schedule).not.toHaveBeenCalled();
+      assert.equal(disconnect.mock.callCount(), 1);
+      assert.equal(styleGuideView.resolvedValuesFrame.pending, false);
+      assert.equal(styleGuideView.connectionObserver, null);
+      assert.equal(schedule.mock.callCount(), 0);
     });
   });
 });

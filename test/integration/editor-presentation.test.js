@@ -1,9 +1,10 @@
+const { describe, it } = require("node:test");
+const assert = require("node:assert/strict");
 describe("Styleguide editor presentation", () => {
   it("shows the theme's cursor-line background only while the source editor has focus", async () => {
-    jasmine.useRealClock();
     await lumine.packages.activatePackage("language-text");
     await lumine.packages.activatePackage("styleguide");
-    const CodeBlock = require("../lib/code-block");
+    const CodeBlock = require("../../lib/code-block");
     const block = new CodeBlock({ code: "Example source", grammarScopeName: "text.plain" });
     const host = document.createElement("div");
     host.className = "styleguide";
@@ -17,7 +18,7 @@ describe("Styleguide editor presentation", () => {
     host.appendChild(example);
     const blurTarget = document.createElement("button");
     host.appendChild(blurTarget);
-    jasmine.attachToDOM(host);
+    globalThis.attachToDOM(host);
     const stylesheet = lumine.styles.addStyleSheet(
       `lumine-text-editor:not([mini]):not([input]) .line.cursor-line {
         background-color: rgb(12, 34, 56);
@@ -29,18 +30,18 @@ describe("Styleguide editor presentation", () => {
     try {
       const lineStyle = () => getComputedStyle(element.querySelector(".line.cursor-line"));
       await waitForFrames(() => element.querySelector(".line.cursor-line") != null);
-      expect(lineStyle().backgroundColor).toBe("rgba(0, 0, 0, 0)");
-      expect(lineStyle().boxShadow).toBe("none");
+      assert.equal(lineStyle().backgroundColor, "rgba(0, 0, 0, 0)");
+      assert.equal(lineStyle().boxShadow, "none");
 
       element.focus();
       await waitForFrames(() => element.classList.contains("is-focused"));
-      expect(lineStyle().backgroundColor).toBe("rgb(12, 34, 56)");
-      expect(lineStyle().boxShadow).not.toBe("none");
+      assert.equal(lineStyle().backgroundColor, "rgb(12, 34, 56)");
+      assert.notEqual(lineStyle().boxShadow, "none");
 
       blurTarget.focus();
       await waitForFrames(() => !element.classList.contains("is-focused"));
-      expect(lineStyle().backgroundColor).toBe("rgba(0, 0, 0, 0)");
-      expect(lineStyle().boxShadow).toBe("none");
+      assert.equal(lineStyle().backgroundColor, "rgba(0, 0, 0, 0)");
+      assert.equal(lineStyle().boxShadow, "none");
     } finally {
       stylesheet.dispose();
       block.destroy();
