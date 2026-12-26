@@ -1,6 +1,5 @@
 const { describe, beforeEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const COLOR_PATTERN = /^(rgb|rgba|color|oklch|lab|lch|hsl)/;
 
 function textColorSwatch(styleGuideView) {
@@ -332,7 +331,7 @@ describe("Style Guide", () => {
         view.scheduleResolvedValues();
         document.body.appendChild(view.element);
         view.didAttachToWindow();
-        assert.ok(cancel.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [2])));
+        globalThis.assertCalledWith(cancel, 2);
         const update = t.mock.method(view, "updateResolvedValues");
         callbacks[1](2);
         assert.equal(update.mock.callCount(), 0);

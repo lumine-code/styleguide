@@ -15,23 +15,14 @@ describe("Styleguide scrollbar navigation", () => {
 
   it("routes root focus and navigation to the sections while leaving controls native", (t) => {
     const content = view.element.querySelector(".styleguide-sections");
-    assert.deepEqual(
-      bind.mock.calls.map((call) => call.arguments),
-      [[content]],
-    );
+    assert.deepEqual(globalThis.callArgs(bind), [[content]]);
     assert.equal(content.tabIndex, -1);
     const focus = t.mock.method(content, "focus", () => {});
     view.element.dispatchEvent(new FocusEvent("focus"));
-    assert.deepEqual(
-      focus.mock.calls.map((call) => call.arguments),
-      [[{ preventScroll: true }]],
-    );
+    assert.deepEqual(globalThis.callArgs(focus), [[{ preventScroll: true }]]);
     const reveal = t.mock.method(lumine.scrollbars, "reveal", () => {});
     lumine.commands.dispatch(content, "core:page-down");
-    assert.deepEqual(
-      reveal.mock.calls.map((call) => call.arguments),
-      [[content]],
-    );
+    assert.deepEqual(globalThis.callArgs(reveal), [[content]]);
     reveal.mock.resetCalls();
     lumine.commands.dispatch(view.element.querySelector("button"), "core:page-down");
     assert.equal(reveal.mock.callCount(), 0);
