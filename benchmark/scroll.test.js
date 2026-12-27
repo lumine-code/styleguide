@@ -7,6 +7,19 @@ const hasSyntax = (element) =>
 const percentile = (values, fraction) =>
   values.toSorted((a, b) => a - b)[Math.ceil(values.length * fraction) - 1];
 
+// Measure the renderer's cadence before opening the panel. On a high-refresh
+// display even a gap below 20 ms can span several refresh periods.
+async function sampleFrameInterval() {
+  const intervals = [];
+  let previous = await frame();
+  for (let i = 0; i < 30; i++) {
+    const now = await frame();
+    intervals.push(now - previous);
+    previous = now;
+  }
+  return percentile(intervals, 0.5);
+}
+
 // A second pass alone misses the work done as source examples first appear.
 // Keep the document, theme and width identical across both passes.
 it(
@@ -24,6 +37,8 @@ it(
       await grammar.resourceLoadPromise;
     }
     const main = (await lumine.packages.activatePackage("styleguide")).mainModule;
+    const baselineMs = await sampleFrameInterval();
+    assert.ok(baselineMs > 0);
     const prototype = customElements.get("lumine-text-editor").prototype;
     const previous = prototype.updatedSynchronously;
     prototype.setUpdatedSynchronously(false);
@@ -61,6 +76,7 @@ it(
         let colored = 0;
         const intervals = [];
         let last = await frame();
+        const start = last;
         for (let i = 1; i <= 96; i++) {
           port.scrollTop = (range * i) / 96;
           const now = await frame();
@@ -99,6 +115,12 @@ it(
             JSON.stringify({
               pass,
               frames: intervals.length,
+              baselineMs,
+              fps: (intervals.length * 1000) / (last - start),
+              estimatedMissedFrames: intervals.reduce(
+                (sum, ms) => sum + Math.max(0, Math.round(ms / baselineMs) - 1),
+                0,
+              ),
               p95: percentile(intervals, 0.95),
               p99: percentile(intervals, 0.99),
               longestFrame: Math.max(...intervals),
