@@ -119,6 +119,11 @@ describe("Styleguide scrollbar navigation", () => {
     await conditionPromise(() => !port.querySelector("[data-scroll-preview]"));
     port.scrollTop += 5;
     port.dispatchEvent(new Event("scroll"));
+    assert.ok(input.hasAttribute("data-scroll-preview"));
+    input.focus({ preventScroll: true });
+    assert.equal(input.hasAttribute("data-scroll-preview"), false);
+    port.scrollTop += 5;
+    port.dispatchEvent(new Event("scroll"));
     assert.equal(input.hasAttribute("data-scroll-preview"), false);
     assert.ok(modal.hasAttribute("data-scroll-preview"));
     await conditionPromise(() => !port.querySelector("[data-scroll-preview]"));

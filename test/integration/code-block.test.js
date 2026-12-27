@@ -148,7 +148,28 @@ describe("Styleguide code blocks", () => {
     assert.equal(target.element.querySelector("button"), null);
     assert.equal(target.element.dataset.sourcePreview, target.editor.getText());
     const height = target.element.offsetHeight;
-    target.element.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    target.element.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
+    assert.ok(target.element.hasAttribute("data-source-preview"));
+    const down = t.mock.fn((event) => event.stopPropagation());
+    target.source.addEventListener("mousedown", down, { capture: true, once: true });
+    const hit = t.mock.method(document, "elementFromPoint", () =>
+      target.source.querySelector(".line:not(.dummy)"),
+    );
+    const press = new MouseEvent("mousedown", {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      buttons: 1,
+      detail: 1,
+      clientX: 86,
+      clientY: 20,
+    });
+    target.element.dispatchEvent(press);
+    hit.mock.restore();
+    assert.ok(press.defaultPrevented);
+    assert.equal(down.mock.callCount(), 1);
+    assert.equal(down.mock.calls[0].arguments[0].clientX, 86);
+    assert.ok(target.source.contains(document.activeElement));
     assert.equal(target.element.hasAttribute("data-source-preview"), false);
     assert.ok(target.source.querySelector(".line:not(.dummy)").textContent.includes("Current"));
     assert.equal(target.element.offsetHeight, height);
