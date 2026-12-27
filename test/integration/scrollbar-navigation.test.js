@@ -92,6 +92,44 @@ describe("Styleguide scrollbar navigation", () => {
     assert.equal(content.scrollTop, 12);
   });
 
+  it("only defers offscreen paint and restores the native examples on input or at rest", async () => {
+    view.element.style.cssText = "width:760px;height:420px";
+    const port = view.refs.content;
+    await conditionPromise(
+      () =>
+        port.querySelector("textarea.input-textarea")?.offsetHeight > 0 &&
+        port.querySelector("lumine-panel.modal")?.offsetHeight > 0,
+    );
+    const input = port.querySelector("textarea.input-textarea");
+    const modal = port.querySelector("lumine-panel.modal");
+    input.value = "original";
+    const initialHeight = port.scrollHeight;
+    const resize = getComputedStyle(input).resize;
+    port.scrollTop = 0;
+    port.dispatchEvent(new Event("scroll"));
+    assert.ok(input.hasAttribute("data-scroll-preview"));
+    assert.ok(modal.hasAttribute("data-scroll-preview"));
+    assert.equal(getComputedStyle(input).resize, resize);
+    assert.equal(port.scrollHeight, initialHeight);
+    input.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    assert.equal(port.querySelector("[data-scroll-preview]"), null);
+    port.scrollTop += input.getBoundingClientRect().top - port.getBoundingClientRect().top - 30;
+    port.dispatchEvent(new Event("scroll"));
+    assert.ok(input.hasAttribute("data-scroll-preview"));
+    await conditionPromise(() => !port.querySelector("[data-scroll-preview]"));
+    port.scrollTop += 5;
+    port.dispatchEvent(new Event("scroll"));
+    assert.equal(input.hasAttribute("data-scroll-preview"), false);
+    assert.ok(modal.hasAttribute("data-scroll-preview"));
+    await conditionPromise(() => !port.querySelector("[data-scroll-preview]"));
+    assert.equal(input.value, "original");
+    assert.equal(getComputedStyle(input).resize, resize);
+    assert.equal(port.scrollHeight, initialHeight);
+    port.dispatchEvent(new Event("scroll"));
+    await view.destroy();
+    assert.equal(modal.hasAttribute("data-scroll-preview"), false);
+  });
+
   it("removes the navigation owner and root focus handoff on destruction", async (t) => {
     const content = view.refs.content;
     const binding = bind.mock.calls.at(-1).result;

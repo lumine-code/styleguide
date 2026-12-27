@@ -39,8 +39,10 @@ describe("Styleguide code blocks", () => {
     source.prepareOffscreenLines = prepare;
     const host = document.createElement("div");
     host.className = "styleguide-sections";
+    host.style.cssText = "position:fixed;top:10px;left:10px;width:460px;height:340px;overflow:auto";
     globalThis.attachToDOM(host);
     host.appendChild(block.element);
+    await conditionPromise(() => block.preparation.idle != null);
     const first = block.preparation.idle.id;
     assert.ok(pending.has(first));
     const stale = pending.get(first);
@@ -48,6 +50,7 @@ describe("Styleguide code blocks", () => {
     block.element.remove();
     assert.equal(pending.has(first), false);
     host.appendChild(block.element);
+    await conditionPromise(() => block.preparation.idle != null);
     const second = block.preparation.idle.id;
     stale();
     assert.equal(block.preparation.idle.id, second);
@@ -66,12 +69,97 @@ describe("Styleguide code blocks", () => {
     pending.get(resumed)();
     pending.delete(resumed);
     assert.equal(prepare.mock.callCount(), 1);
+    await conditionPromise(() => other.preparation.idle != null);
     const last = other.preparation.idle.id;
     const late = pending.get(last);
     other.destroy();
     assert.equal(pending.has(last), false);
     late();
     assert.equal(prepare.mock.callCount(), 1);
+  });
+
+  function attachPendingExamples(t) {
+    const styles = lumine.themes.requireStylesheet(require.resolve("../../styles/styleguide.css"));
+    t.after(() => styles.dispose());
+    const callbacks = new Map();
+    let next = 0;
+    t.mock.method(window, "requestIdleCallback", (callback) => {
+      callbacks.set(++next, callback);
+      return next;
+    });
+    t.mock.method(window, "cancelIdleCallback", (id) => callbacks.delete(id));
+    const host = document.createElement("div");
+    host.className = "styleguide";
+    host.style.cssText = "position:fixed;top:10px;left:10px;width:780px;height:140px;display:none";
+    const port = document.createElement("div");
+    port.className = "styleguide-sections";
+    host.appendChild(port);
+    globalThis.attachToDOM(host);
+    const examples = Array.from({ length: 8 }, (_, index) => {
+      const row = document.createElement("div");
+      row.className = "example";
+      const pane = document.createElement("div");
+      pane.className = "example-code";
+      const block = createBlock({
+        code: "sample(" + index + ")\n" + "wrapped source ".repeat(80),
+        grammarScopeName: "text.plain",
+      });
+      row.appendChild(pane);
+      pane.appendChild(block.element);
+      port.appendChild(row);
+      return block;
+    });
+    host.style.display = "flex";
+    return { port, examples, callbacks };
+  }
+
+  it("keeps source readable during a jump and prepares the visible destination first", async (t) => {
+    const { port, examples, callbacks } = attachPendingExamples(t);
+    const target = examples[5];
+    await conditionPromise(() => target.element.offsetHeight > port.clientHeight);
+    await new Promise(requestAnimationFrame);
+    const before = port.scrollHeight;
+    port.scrollTop +=
+      target.element.getBoundingClientRect().top - port.getBoundingClientRect().top + 15;
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    assert.equal(target.source.isVisible(), false);
+    assert.equal(target.source.querySelector(".line:not(.dummy)"), null);
+    assert.ok(getComputedStyle(target.element, "::after").content.includes("sample(5)"));
+    const queue = target.preparation;
+    await conditionPromise(() => queue.idle != null);
+    callbacks.get(queue.idle.id)();
+    assert.equal(target.element.hasAttribute("data-source-preview"), false);
+    assert.ok(target.source.querySelector(".line:not(.dummy)").textContent.includes("sample(5)"));
+    assert.equal(port.scrollHeight, before);
+    assert.ok(examples[1].element.hasAttribute("data-source-preview"));
+    assert.ok(examples[6].element.hasAttribute("data-source-preview"));
+  });
+
+  it("reveals updated source immediately on a press or keyboard focus", async (t) => {
+    const { port, examples } = attachPendingExamples(t);
+    const target = examples[2];
+    target.update({
+      cssClass: "example-html",
+      code: "<button>Current</button>\n".repeat(12),
+      grammarScopeName: "text.plain",
+    });
+    await conditionPromise(() => target.element.offsetHeight > port.clientHeight);
+    assert.equal(target.element.querySelector("button"), null);
+    assert.equal(target.element.dataset.sourcePreview, target.editor.getText());
+    const height = target.element.offsetHeight;
+    target.element.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    assert.equal(target.element.hasAttribute("data-source-preview"), false);
+    assert.ok(target.source.querySelector(".line:not(.dummy)").textContent.includes("Current"));
+    assert.equal(target.element.offsetHeight, height);
+    const other = examples[4];
+    other.source.focus({ preventScroll: true });
+    await conditionPromise(
+      () => other.element.matches(":focus-within") || other.source.contains(document.activeElement),
+    );
+    assert.equal(other.element.hasAttribute("data-source-preview"), false);
+    assert.ok(other.source.querySelector(".line:not(.dummy)"));
+    assert.equal(target.editor.isReadOnly(), true);
   });
 
   it("assigns an already available grammar synchronously", async (t) => {

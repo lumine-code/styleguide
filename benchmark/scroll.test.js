@@ -46,6 +46,28 @@ it(
           last = now;
         }
         assert.ok(port.scrollTop > 0);
+        // Every source actually in view must be live once scrolling ends.
+        // Leave distant examples untouched, including on the repeated pass.
+        const bounds = port.getBoundingClientRect();
+        const displayed = Array.from(
+          port.querySelectorAll(".example-code lumine-text-editor"),
+        ).filter((element) => {
+          const rect = element.getBoundingClientRect();
+          return rect.bottom > bounds.top && rect.top < bounds.bottom && rect.height > 0;
+        });
+        assert.ok(displayed.length > 0);
+        await globalThis.conditionPromise(
+          () =>
+            !port.querySelector("[data-scroll-preview]") &&
+            displayed.every(
+              (element) =>
+                !element.closest("[data-source-preview]") &&
+                element.querySelector(".line:not(.dummy)"),
+            ),
+          "visible sources and native paint to finish",
+          15000,
+        );
+        assert.ok(Math.abs(port.scrollHeight - port.clientHeight - range) <= 1);
         console.log(
           "STYLEGUIDE_SCROLL=" +
             JSON.stringify({
@@ -53,6 +75,8 @@ it(
               frames: intervals.length,
               p95: percentile(intervals, 0.95),
               p99: percentile(intervals, 0.99),
+              longestFrame: Math.max(...intervals),
+              pendingSources: port.querySelectorAll("[data-source-preview]").length,
               over20ms: intervals.filter((ms) => ms > 20).length,
               rangeChange: port.scrollHeight - port.clientHeight - range,
             }),

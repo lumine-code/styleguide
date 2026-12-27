@@ -9,6 +9,22 @@
   color: var(--text-color);
   background-color: var(--base-background-color);
 
+  /* Restrict the cheaper paint to examples entering a moving viewport.
+     No panel dimensions or input values change during the gesture. */
+  .input-textarea[data-scroll-preview]::-webkit-resizer {
+    background: transparent;
+  }
+
+  lumine-panel.modal[data-scroll-preview]::before,
+  .popover-list[data-scroll-preview] {
+    box-shadow: inset 0 0 0 1px var(--overlay-border-color);
+    transition: none;
+  }
+
+  lumine-panel.modal[data-scroll-preview]::after {
+    backdrop-filter: none;
+  }
+
   a {
     text-decoration: underline;
   }
@@ -158,6 +174,32 @@
 
   .example-code {
     background-color: var(--syntax-background-color);
+    /* Keep the editor in layout for its exact wrapped height. Until its
+       first paint, the clip keeps viewport entry from starting a full
+       syntax render in the middle of a wheel or thumb gesture. */
+    [data-source-preview] {
+      position: relative;
+
+      > .example-source-editor {
+        clip-path: inset(50%);
+      }
+
+      &::after {
+        content: attr(data-source-preview) / "";
+        position: absolute;
+        inset: 0;
+        overflow: clip;
+        padding-inline-start: 3em;
+        color: var(--syntax-text-color);
+        font-family: var(--editor-font-family, monospace);
+        font-size: var(--editor-font-size);
+        line-height: var(--editor-line-height);
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        pointer-events: none;
+      }
+    }
+
     pre {
       border: none;
       background-color: inherit;

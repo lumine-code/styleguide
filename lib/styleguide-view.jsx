@@ -3,6 +3,7 @@ const { AnimationFrame, CompositeDisposable, Disposable } = require("lumine");
 const etch = require("@lumine-code/etch");
 const dedent = require("./dedent");
 const CodeBlock = require("./code-block");
+const trackScrollPresentation = require("./scroll-presentation");
 const HTMLExample = require("./html-example");
 const StyleguideSection = require("./styleguide-section");
 const ExampleSelectListView = require("./example-select-list-view");
@@ -93,6 +94,7 @@ module.exports = class StyleguideView {
     this.disposables = new CompositeDisposable(
       this.resolvedValuesFrame,
       lumine.scrollbars.bindNavigation(this.refs.content, { wheel: true }),
+      trackScrollPresentation(this.refs.content),
     );
     const focusContent = () => this.refs.content.focus({ preventScroll: true });
     this.element.addEventListener("focus", focusContent);
