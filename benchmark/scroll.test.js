@@ -2,6 +2,8 @@ const { it } = require("node:test");
 const assert = require("node:assert/strict");
 
 const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+const hasSyntax = (element) =>
+  Boolean(element.querySelector('.line:not(.dummy) [class*="syntax--"] [class*="syntax--"]'));
 const percentile = (values, fraction) =>
   values.toSorted((a, b) => a - b)[Math.ceil(values.length * fraction) - 1];
 
@@ -73,13 +75,20 @@ it(
               element.querySelector(".line-number:not(.dummy)")
             )
               numbered++;
-            if (element.querySelector('.line:not(.dummy) [class*="syntax--"] [class*="syntax--"]'))
-              colored++;
+            if (hasSyntax(element)) colored++;
           }
         }
         assert.ok(port.scrollTop > 0);
         assert.equal(entered.size, sources.length);
         assert.equal(numbered, entered.size);
+        const coloredAtEnd = sources.filter(({ element }) => hasSyntax(element)).length;
+        // Allow a cold parser to finish without scrolling back. Start the
+        // repeat pass with every source colored, including those now hidden.
+        await globalThis.conditionPromise(
+          () => sources.every(({ element }) => hasSyntax(element)),
+          "all source examples to receive syntax after the scroll",
+          15000,
+        );
         await globalThis.conditionPromise(
           () => !port.querySelector("[data-scroll-preview]"),
           "native sample effects to return",
@@ -96,7 +105,9 @@ it(
               entered: entered.size,
               numbered,
               colored,
+              coloredAtEnd,
               over20ms: intervals.filter((ms) => ms > 20).length,
+              over50ms: intervals.filter((ms) => ms > 50).length,
               rangeChange: port.scrollHeight - port.clientHeight - range,
             }),
         );
