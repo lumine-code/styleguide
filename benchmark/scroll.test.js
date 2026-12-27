@@ -11,8 +11,15 @@ it(
   "measures first and repeated scrolls through expanded examples",
   { timeout: 60000 },
   async () => {
-    for (const name of ["language-text", "language-javascript", "language-html", "language-css"]) {
-      await lumine.packages.activatePackage(name);
+    for (const name of [
+      "language-text",
+      "language-javascript",
+      "language-html",
+      "language-css",
+      "language-json",
+    ]) {
+      const grammar = await lumine.packages.activatePackage(name);
+      await grammar.resourceLoadPromise;
     }
     const main = (await lumine.packages.activatePackage("styleguide")).mainModule;
     const prototype = customElements.get("lumine-text-editor").prototype;
@@ -20,7 +27,7 @@ it(
     prototype.setUpdatedSynchronously(false);
     let view;
     try {
-      view = main.createStyleguideView({ uri: "lumine://styleguide" });
+      view = await main.openStyleguideView({ uri: "lumine://styleguide" });
       view.element.style.cssText = "position:fixed;top:0;left:0;width:760px;height:680px";
       globalThis.attachToDOM(view.element);
       await view.expandAll();
@@ -37,6 +44,19 @@ it(
         port.scrollTop = 0;
         await frame();
         await frame();
+        // Measure each example when it first enters the viewport, before
+        // any wait for scrollend or completion of background work.
+        const bounds = port.getBoundingClientRect();
+        const sources = Array.from(
+          port.querySelectorAll(".example-code lumine-text-editor"),
+          (element) => {
+            const rect = element.getBoundingClientRect();
+            return { element, top: rect.top - bounds.top, bottom: rect.bottom - bounds.top };
+          },
+        );
+        const entered = new Set();
+        let numbered = 0;
+        let colored = 0;
         const intervals = [];
         let last = await frame();
         for (let i = 1; i <= 96; i++) {
@@ -44,28 +64,25 @@ it(
           const now = await frame();
           intervals.push(now - last);
           last = now;
+          const top = port.scrollTop;
+          for (const { element, top: start, bottom } of sources) {
+            if (entered.has(element) || start >= top + bounds.height || bottom <= top) continue;
+            entered.add(element);
+            if (
+              element.querySelector(".line:not(.dummy)") &&
+              element.querySelector(".line-number:not(.dummy)")
+            )
+              numbered++;
+            if (element.querySelector('.line:not(.dummy) [class*="syntax--"] [class*="syntax--"]'))
+              colored++;
+          }
         }
         assert.ok(port.scrollTop > 0);
-        // Every source actually in view must be live once scrolling ends.
-        // Leave distant examples untouched, including on the repeated pass.
-        const bounds = port.getBoundingClientRect();
-        const displayed = Array.from(
-          port.querySelectorAll(".example-code lumine-text-editor"),
-        ).filter((element) => {
-          const rect = element.getBoundingClientRect();
-          return rect.bottom > bounds.top && rect.top < bounds.bottom && rect.height > 0;
-        });
-        assert.ok(displayed.length > 0);
+        assert.equal(entered.size, sources.length);
+        assert.equal(numbered, entered.size);
         await globalThis.conditionPromise(
-          () =>
-            !port.querySelector("[data-scroll-preview]") &&
-            displayed.every(
-              (element) =>
-                !element.closest("[data-source-preview]") &&
-                element.querySelector(".line:not(.dummy)"),
-            ),
-          "visible sources and native paint to finish",
-          15000,
+          () => !port.querySelector("[data-scroll-preview]"),
+          "native sample effects to return",
         );
         assert.ok(Math.abs(port.scrollHeight - port.clientHeight - range) <= 1);
         console.log(
@@ -76,7 +93,9 @@ it(
               p95: percentile(intervals, 0.95),
               p99: percentile(intervals, 0.99),
               longestFrame: Math.max(...intervals),
-              pendingSources: port.querySelectorAll("[data-source-preview]").length,
+              entered: entered.size,
+              numbered,
+              colored,
               over20ms: intervals.filter((ms) => ms > 20).length,
               rangeChange: port.scrollHeight - port.clientHeight - range,
             }),

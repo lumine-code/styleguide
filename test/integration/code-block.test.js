@@ -25,69 +25,9 @@ describe("Styleguide code blocks", () => {
     for (const block of blocks) block.destroy();
   });
 
-  it("prepares one source per idle turn and pauses for scrolling, detach and destruction", async (t) => {
-    const pending = new Map();
-    let next = 0;
-    t.mock.method(window, "requestIdleCallback", (callback) => {
-      pending.set(++next, callback);
-      return next;
-    });
-    t.mock.method(window, "cancelIdleCallback", (id) => pending.delete(id));
-    const block = createBlock();
-    const source = block.editor.getElement();
-    const prepare = t.mock.fn();
-    source.prepareOffscreenLines = prepare;
-    const host = document.createElement("div");
-    host.className = "styleguide-sections";
-    host.style.cssText = "position:fixed;top:10px;left:10px;width:460px;height:340px;overflow:auto";
-    globalThis.attachToDOM(host);
-    host.appendChild(block.element);
-    await conditionPromise(() => block.preparation.idle != null);
-    const first = block.preparation.idle.id;
-    assert.ok(pending.has(first));
-    const stale = pending.get(first);
-    assert.equal(prepare.mock.callCount(), 0);
-    block.element.remove();
-    assert.equal(pending.has(first), false);
-    host.appendChild(block.element);
-    await conditionPromise(() => block.preparation.idle != null);
-    const second = block.preparation.idle.id;
-    stale();
-    assert.equal(block.preparation.idle.id, second);
-    assert.equal(prepare.mock.callCount(), 0);
-    const other = createBlock();
-    other.editor.getElement().prepareOffscreenLines = prepare;
-    host.appendChild(other.element);
-    assert.equal(other.preparation, block.preparation);
-    const paused = pending.get(second);
-    host.dispatchEvent(new Event("scroll"));
-    assert.equal(pending.has(second), false);
-    paused();
-    assert.equal(prepare.mock.callCount(), 0);
-    await conditionPromise(() => block.preparation.idle != null);
-    const resumed = block.preparation.idle.id;
-    pending.get(resumed)();
-    pending.delete(resumed);
-    assert.equal(prepare.mock.callCount(), 1);
-    await conditionPromise(() => other.preparation.idle != null);
-    const last = other.preparation.idle.id;
-    const late = pending.get(last);
-    other.destroy();
-    assert.equal(pending.has(last), false);
-    late();
-    assert.equal(prepare.mock.callCount(), 1);
-  });
-
-  function attachPendingExamples(t) {
+  function attachExamples(t, grammarScopeName = "text.plain") {
     const styles = lumine.themes.requireStylesheet(require.resolve("../../styles/styleguide.css"));
     t.after(() => styles.dispose());
-    const callbacks = new Map();
-    let next = 0;
-    t.mock.method(window, "requestIdleCallback", (callback) => {
-      callbacks.set(++next, callback);
-      return next;
-    });
-    t.mock.method(window, "cancelIdleCallback", (id) => callbacks.delete(id));
     const host = document.createElement("div");
     host.className = "styleguide";
     host.style.cssText = "position:fixed;top:10px;left:10px;width:780px;height:140px;display:none";
@@ -101,86 +41,134 @@ describe("Styleguide code blocks", () => {
       const pane = document.createElement("div");
       pane.className = "example-code";
       const block = createBlock({
-        code: "sample(" + index + ")\n" + "wrapped source ".repeat(80),
-        grammarScopeName: "text.plain",
+        code: ('<div class="example">sample(' + index + ")</div>\n").repeat(12),
+        grammarScopeName,
       });
       row.appendChild(pane);
       pane.appendChild(block.element);
       port.appendChild(row);
       return block;
     });
-    host.style.display = "flex";
-    return { port, examples, callbacks };
+    return { host, port, examples };
   }
 
-  it("keeps source readable during a jump and prepares the visible destination first", async (t) => {
-    const { port, examples, callbacks } = attachPendingExamples(t);
-    const target = examples[5];
-    await conditionPromise(() => target.element.offsetHeight > port.clientHeight);
-    await new Promise(requestAnimationFrame);
+  const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+  const firstLine = (el) => el.querySelector(".line:not(.dummy)");
+  const firstNumber = (el) => el.querySelector(".line-number:not(.dummy)");
+
+  it("renders real lines and their numbers together before an offscreen example enters view", async (t) => {
+    const { host, port, examples } = attachExamples(t);
+    host.style.display = "flex";
+    await frame();
+    await frame();
     const before = port.scrollHeight;
-    port.scrollTop +=
-      target.element.getBoundingClientRect().top - port.getBoundingClientRect().top + 15;
-    await new Promise(requestAnimationFrame);
-    await new Promise(requestAnimationFrame);
-    assert.equal(target.source.isVisible(), false);
-    assert.equal(target.source.querySelector(".line:not(.dummy)"), null);
-    assert.ok(getComputedStyle(target.element, "::after").content.includes("sample(5)"));
-    const queue = target.preparation;
-    await conditionPromise(() => queue.idle != null);
-    callbacks.get(queue.idle.id)();
-    assert.equal(target.element.hasAttribute("data-source-preview"), false);
-    assert.ok(target.source.querySelector(".line:not(.dummy)").textContent.includes("sample(5)"));
-    assert.equal(port.scrollHeight, before);
-    assert.ok(examples[1].element.hasAttribute("data-source-preview"));
-    assert.ok(examples[6].element.hasAttribute("data-source-preview"));
+    for (const index of [6, 2, 7, 0]) {
+      const block = examples[index];
+      const source = block.editor.getElement();
+      assert.equal(block.element.firstElementChild, source);
+      assert.equal(getComputedStyle(source).clipPath, "none");
+      const line = firstLine(source);
+      const number = firstNumber(source);
+      assert.ok(line?.textContent.includes("sample(" + index + ")"));
+      assert.equal(number?.textContent.trim(), "1");
+      port.scrollTop += source.getBoundingClientRect().top - port.getBoundingClientRect().top;
+      await frame();
+      assert.equal(block.editor.getElement(), source);
+      assert.ok(firstLine(source)?.textContent.includes("sample(" + index + ")"));
+      assert.equal(firstNumber(source)?.textContent.trim(), "1");
+      assert.equal(port.scrollHeight, before);
+    }
   });
 
-  it("reveals updated source immediately on a press or keyboard focus", async (t) => {
-    const { port, examples } = attachPendingExamples(t);
-    const target = examples[2];
-    target.update({
-      cssClass: "example-html",
-      code: "<button>Current</button>\n".repeat(12),
-      grammarScopeName: "text.plain",
-    });
-    await conditionPromise(() => target.element.offsetHeight > port.clientHeight);
-    assert.equal(target.element.querySelector("button"), null);
-    assert.equal(target.element.dataset.sourcePreview, target.editor.getText());
-    const height = target.element.offsetHeight;
-    target.element.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
-    assert.ok(target.element.hasAttribute("data-source-preview"));
-    const down = t.mock.fn((event) => event.stopPropagation());
-    target.source.addEventListener("mousedown", down, { capture: true, once: true });
-    const hit = t.mock.method(document, "elementFromPoint", () =>
-      target.source.querySelector(".line:not(.dummy)"),
+  it("keeps the editor's syntax and selection while the guide is moving", async (t) => {
+    const grammar = await lumine.packages.activatePackage("language-html");
+    await grammar.resourceLoadPromise;
+    const { host, port, examples } = attachExamples(t, "text.html.basic");
+    host.style.display = "flex";
+    const block = examples[6];
+    const source = block.editor.getElement();
+    const token = () =>
+      source.querySelector('.line:not(.dummy) [class*="syntax--"] [class*="syntax--"]');
+    // Keep scrolling while the language is loading. Waiting for the native
+    // parser is allowed, but an idle callback must never gate the example.
+    let raf;
+    const move = () => {
+      port.scrollTop = port.scrollTop === 0 ? 1 : 0;
+      raf = requestAnimationFrame(move);
+    };
+    move();
+    try {
+      await conditionPromise(
+        token,
+        "the native editor to highlight the offscreen HTML source",
+        10000,
+      );
+    } finally {
+      cancelAnimationFrame(raf);
+    }
+    const before = source.offsetHeight;
+    port.scrollTop += source.getBoundingClientRect().top - port.getBoundingClientRect().top;
+    await frame();
+    assert.ok(token());
+    assert.equal(firstNumber(source).textContent.trim(), "1");
+    assert.equal(source.offsetHeight, before);
+    source.focus({ preventScroll: true });
+    block.editor.setSelectedBufferRange(
+      [
+        [0, 1],
+        [0, 4],
+      ],
+      { autoscroll: false },
     );
-    const press = new MouseEvent("mousedown", {
-      bubbles: true,
-      cancelable: true,
-      button: 0,
-      buttons: 1,
-      detail: 1,
-      clientX: 86,
-      clientY: 20,
-    });
-    target.element.dispatchEvent(press);
-    hit.mock.restore();
-    assert.ok(press.defaultPrevented);
-    assert.equal(down.mock.callCount(), 1);
-    assert.equal(down.mock.calls[0].arguments[0].clientX, 86);
-    assert.ok(target.source.contains(document.activeElement));
-    assert.equal(target.element.hasAttribute("data-source-preview"), false);
-    assert.ok(target.source.querySelector(".line:not(.dummy)").textContent.includes("Current"));
-    assert.equal(target.element.offsetHeight, height);
-    const other = examples[4];
-    other.source.focus({ preventScroll: true });
+    port.scrollTop += 24;
+    await frame();
+    assert.equal(block.editor.getSelectedText(), "div");
+    assert.equal(block.editor.isReadOnly(), true);
+    assert.ok(source.contains(document.activeElement));
+    assert.ok(token());
+  });
+
+  it("finishes every row when a grammar loads after an example leaves the screen", async (t) => {
+    const { host, port, examples } = attachExamples(t, "text.html.basic");
+    const { source, editor } = examples[0];
+    assert.equal(editor.getGrammar().scopeName, "text.plain");
+    host.style.display = "flex";
+    await conditionPromise(() => source.isVisible(), "the first example to enter the viewport");
+    port.scrollTop = port.scrollHeight;
+    await conditionPromise(() => !source.isVisible(), "the first example to leave the viewport");
+    const grammar = await lumine.packages.activatePackage("language-html");
+    await grammar.resourceLoadPromise;
     await conditionPromise(
-      () => other.element.matches(":focus-within") || other.source.contains(document.activeElement),
+      () => source.querySelectorAll(".line:not(.dummy) .syntax--tag").length >= 12,
+      "the first example to be highlighted through its last row without scrolling back",
+      10000,
     );
-    assert.equal(other.element.hasAttribute("data-source-preview"), false);
-    assert.ok(other.source.querySelector(".line:not(.dummy)"));
-    assert.equal(target.editor.isReadOnly(), true);
+    assert.equal(source.isVisible(), false);
+    const lines = [...source.querySelectorAll(".line:not(.dummy)")].filter((line) =>
+      line.textContent.includes("sample("),
+    );
+    assert.equal(lines.length, 12);
+    for (const line of lines) assert.ok(line.querySelector(".syntax--tag"));
+  });
+
+  it("releases pending layout observation on detach and destruction", async (t) => {
+    const { host, port, examples } = attachExamples(t);
+    const block = examples[2];
+    const prepare = t.mock.method(block.source, "prepareOffscreenLines");
+    const first = block.sizeObserver;
+    const stop = t.mock.method(first, "disconnect");
+    block.element.remove();
+    assert.equal(stop.mock.callCount(), 1);
+    assert.equal(block.sizeObserver, null);
+    port.appendChild(block.element);
+    assert.notEqual(block.sizeObserver, first);
+    const last = t.mock.method(block.sizeObserver, "disconnect");
+    block.destroy();
+    host.style.display = "flex";
+    await frame();
+    await frame();
+    assert.equal(last.mock.callCount(), 1);
+    assert.equal(prepare.mock.callCount(), 0);
   });
 
   it("assigns an already available grammar synchronously", async (t) => {

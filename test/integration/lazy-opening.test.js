@@ -74,6 +74,79 @@ describe("Styleguide native opening", () => {
     assert.equal(view.destroyed, false);
   });
 
+  it("opens before parsing finishes and highlights every example without scrolling", async (t) => {
+    const { TextEditor } = require("lumine");
+    for (const name of ["language-html", "language-javascript", "language-json", "language-css"]) {
+      const grammar = await lumine.packages.activatePackage(name);
+      await grammar.resourceLoadPromise;
+    }
+    const settlement = t.mock.method(TextEditor.prototype, "whenGrammarSettled");
+    const view = await main.openStyleguideView({ uri: "lumine://styleguide" });
+    views.push(view);
+    assert.equal(settlement.mock.callCount(), 0);
+    view.element.style.cssText = "position:fixed;top:10px;left:10px;width:760px;height:560px";
+    globalThis.attachToDOM(view.element);
+    const port = view.refs.content;
+    const selector = ".example-code lumine-text-editor";
+    await conditionPromise(() => port.lastElementChild.querySelector(selector)?.offsetHeight > 0);
+    const sources = [...port.querySelectorAll(selector)];
+    assert.ok(sources.length > 20);
+    assert.ok(sources.at(-1).getBoundingClientRect().top > port.getBoundingClientRect().bottom);
+    const heights = sources.map((source) => {
+      assert.ok(source.querySelector(".line:not(.dummy)"));
+      assert.ok(source.querySelector(".line-number:not(.dummy)"));
+      return source.offsetHeight;
+    });
+    await conditionPromise(
+      () =>
+        sources.every((source) =>
+          source.querySelector('.line:not(.dummy) [class*="syntax--"] [class*="syntax--"]'),
+        ),
+      "the native grammars to paint all examples outside the viewport",
+      15000,
+    );
+    assert.equal(port.scrollTop, 0);
+    const painted = port.querySelectorAll(selector);
+    for (const [index, source] of sources.entries()) {
+      assert.equal(painted[index], source);
+      assert.equal(source.offsetHeight, heights[index]);
+      assert.ok(source.querySelector(".line-number:not(.dummy)"));
+    }
+  });
+
+  it("prepares sources restored inside a collapsed section before opening it", async () => {
+    const view = await main.openStyleguideView({
+      uri: "lumine://styleguide",
+      collapsedSections: ["variables", "icons", "progress"],
+    });
+    views.push(view);
+    view.element.style.cssText = "position:fixed;top:10px;left:10px;width:760px;height:560px";
+    globalThis.attachToDOM(view.element);
+    const section = view.sections.find((item) => item.name === "progress");
+    const selector = ".example-code lumine-text-editor";
+    await conditionPromise(() => section.element.querySelector(selector), "the hidden example");
+    const source = section.element.querySelector(selector);
+    const editor = source.getModel();
+    let highlighted = false;
+    const subscription = editor.onDidChange((changes) => {
+      if (changes[0]?.origin === "highlight") highlighted = true;
+    });
+    try {
+      const grammar = await lumine.packages.activatePackage("language-html");
+      await grammar.resourceLoadPromise;
+      await conditionPromise(() => highlighted, "the hidden grammar to return colors", 10000);
+      assert.equal(section.collapsed, true);
+      assert.equal(source.offsetHeight, 0);
+      assert.ok(editor.tokensForScreenRow(0).some((token) => token.scopes.length > 1));
+      await section.expand();
+      await waitForFrames(() => source.querySelector(".line-number:not(.dummy)"));
+      assert.equal(section.element.querySelector(selector), source);
+      assert.ok(source.querySelector(".line:not(.dummy) .syntax--tag"));
+    } finally {
+      subscription.dispose();
+    }
+  });
+
   it("allows the next opener to retry a failed import", async (t) => {
     t.mock.method(main, "importViewRuntime").mock.mockImplementationOnce(async () => {
       throw new Error("Held styleguide import failed");

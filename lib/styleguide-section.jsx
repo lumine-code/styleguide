@@ -63,6 +63,12 @@ module.exports = class StyleguideSection {
     return this.renderUpdate(changed);
   }
 
+  load() {
+    if (this.destroyed || this.loaded) return Promise.resolve();
+    this.loaded = true;
+    return this.renderUpdate(false);
+  }
+
   toggle() {
     return this.collapsed ? this.expand() : this.collapse();
   }

@@ -82,10 +82,12 @@ module.exports = class StyleguideView {
     this.connectionObserver = null;
     this.connectionDocument = null;
     for (const section of this.sections) {
-      if (this.collapsedSections.has(section.name)) {
-        section.collapse();
-      } else {
+      if (!this.collapsedSections.has(section.name)) {
         section.expand();
+      } else if (section.name !== "variables" && section.name !== "icons") {
+        // Restored code examples can tokenize while the section is closed.
+        // Leave the two galleries without sources unmounted until requested.
+        section.load();
       }
     }
 
