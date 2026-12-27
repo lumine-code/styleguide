@@ -49,7 +49,7 @@ class SelectBoxExample {
     `;
     return (
       <div className="example">
-        <div ref="rendered" className="example-rendered" />
+        <div ref="rendered" className="example-rendered" attributes={{ "data-scroll-wheel": "" }} />
         <div className="example-code">
           <CodeBlock cssClass="example-js" grammarScopeName="source.js" code={code} />
         </div>
@@ -92,7 +92,7 @@ module.exports = class StyleguideView {
     // and keep it current as the active theme changes or sections expand.
     this.disposables = new CompositeDisposable(
       this.resolvedValuesFrame,
-      lumine.scrollbars.bindNavigation(this.refs.content),
+      lumine.scrollbars.bindNavigation(this.refs.content, { wheel: true }),
     );
     const focusContent = () => this.refs.content.focus({ preventScroll: true });
     this.element.addEventListener("focus", focusContent);
@@ -217,7 +217,14 @@ module.exports = class StyleguideView {
           </div>
         </header>
 
-        <main className="styleguide-sections" ref="content" tabIndex="-1">
+        {/* Each example owns its hover state. Muting this entire document on
+            the first wheel frame would restyle every source token. */}
+        <main
+          className="styleguide-sections"
+          ref="content"
+          tabIndex="-1"
+          attributes={{ "data-scroll-hover-scope": "local" }}
+        >
           <StyleguideSection
             ref="variables"
             onDidInitialize={this.didInitializeSection.bind(this)}
@@ -1411,7 +1418,7 @@ module.exports = class StyleguideView {
     return [
       <h3>{title}</h3>,
       <div className="example">
-        <div className="example-rendered icon-gallery">
+        <div className="example-rendered icon-gallery" attributes={{ "data-scroll-wheel": "" }}>
           {names.map((name) => (
             <span className={`icon icon-${name}`}>{name}</span>
           ))}
@@ -1447,7 +1454,7 @@ module.exports = class StyleguideView {
   renderVars(variables, tableClass) {
     return (
       <div className="example">
-        <div className={`example-rendered ${tableClass}`}>
+        <div className={`example-rendered ${tableClass}`} attributes={{ "data-scroll-wheel": "" }}>
           {variables.map((variable) => (
             <div
               className="variable-row"

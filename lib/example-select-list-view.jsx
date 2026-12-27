@@ -81,7 +81,7 @@ module.exports = class ExampleSelectListView {
   render() {
     return (
       <div className="example">
-        <div className="example-rendered">
+        <div className="example-rendered" attributes={{ "data-scroll-wheel": "" }}>
           <lumine-panel className="modal" ref="host" />
         </div>
         <div className="example-code">

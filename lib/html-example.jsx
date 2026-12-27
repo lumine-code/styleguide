@@ -13,7 +13,12 @@ module.exports = class HTMLExample {
   render() {
     return (
       <div className="example">
-        <div ref="preview" className="example-rendered" innerHTML={this.html} />
+        <div
+          ref="preview"
+          className="example-rendered"
+          attributes={{ "data-scroll-wheel": "" }}
+          innerHTML={this.html}
+        />
         <div className="example-code">
           <CodeBlock cssClass="example-html" grammarScopeName="text.html.basic" code={this.html} />
         </div>

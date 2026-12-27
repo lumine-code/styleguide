@@ -25,6 +25,55 @@ describe("Styleguide code blocks", () => {
     for (const block of blocks) block.destroy();
   });
 
+  it("prepares one source per idle turn and pauses for scrolling, detach and destruction", async (t) => {
+    const pending = new Map();
+    let next = 0;
+    t.mock.method(window, "requestIdleCallback", (callback) => {
+      pending.set(++next, callback);
+      return next;
+    });
+    t.mock.method(window, "cancelIdleCallback", (id) => pending.delete(id));
+    const block = createBlock();
+    const source = block.editor.getElement();
+    const prepare = t.mock.fn();
+    source.prepareOffscreenLines = prepare;
+    const host = document.createElement("div");
+    host.className = "styleguide-sections";
+    globalThis.attachToDOM(host);
+    host.appendChild(block.element);
+    const first = block.preparation.idle.id;
+    assert.ok(pending.has(first));
+    const stale = pending.get(first);
+    assert.equal(prepare.mock.callCount(), 0);
+    block.element.remove();
+    assert.equal(pending.has(first), false);
+    host.appendChild(block.element);
+    const second = block.preparation.idle.id;
+    stale();
+    assert.equal(block.preparation.idle.id, second);
+    assert.equal(prepare.mock.callCount(), 0);
+    const other = createBlock();
+    other.editor.getElement().prepareOffscreenLines = prepare;
+    host.appendChild(other.element);
+    assert.equal(other.preparation, block.preparation);
+    const paused = pending.get(second);
+    host.dispatchEvent(new Event("scroll"));
+    assert.equal(pending.has(second), false);
+    paused();
+    assert.equal(prepare.mock.callCount(), 0);
+    await conditionPromise(() => block.preparation.idle != null);
+    const resumed = block.preparation.idle.id;
+    pending.get(resumed)();
+    pending.delete(resumed);
+    assert.equal(prepare.mock.callCount(), 1);
+    const last = other.preparation.idle.id;
+    const late = pending.get(last);
+    other.destroy();
+    assert.equal(pending.has(last), false);
+    late();
+    assert.equal(prepare.mock.callCount(), 1);
+  });
+
   it("assigns an already available grammar synchronously", async (t) => {
     await lumine.packages.activatePackage("language-html");
     const subscribe = t.mock.method(lumine.grammars, "onDidAddGrammar");

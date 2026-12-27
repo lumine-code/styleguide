@@ -88,7 +88,7 @@ class InputDialogExample {
   render() {
     return (
       <div className="example">
-        <div className="example-rendered">
+        <div className="example-rendered" attributes={{ "data-scroll-wheel": "" }}>
           <lumine-panel className="modal block" ref="host" />
           <div className="btn-group">
             <button className="btn btn-primary" type="button" onclick={() => this.submit()}>
@@ -294,7 +294,7 @@ class MenuExample {
   render() {
     return (
       <div className="example">
-        <div className="example-rendered">
+        <div className="example-rendered" attributes={{ "data-scroll-wheel": "" }}>
           <button ref="trigger" className="btn" type="button" onclick={() => this.showMenu()}>
             Open Example Menu
           </button>
@@ -370,7 +370,7 @@ class TooltipExample {
   render() {
     return (
       <div className="example">
-        <div className="example-rendered">
+        <div className="example-rendered" attributes={{ "data-scroll-wheel": "" }}>
           <button ref="single" className="btn inline-block" type="button">
             Show Tooltip
           </button>

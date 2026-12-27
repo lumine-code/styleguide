@@ -99,7 +99,7 @@ module.exports = class DataTableExample {
   render() {
     return (
       <div className="example">
-        <div className="example-rendered" ref="preview" />
+        <div className="example-rendered" attributes={{ "data-scroll-wheel": "" }} ref="preview" />
         <div className="example-code">
           <CodeBlock
             cssClass="example-html"
