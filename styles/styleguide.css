@@ -74,23 +74,30 @@
   overflow: auto;
   will-change: scroll-position;
 
-  & > section {
+  & > section.bordered {
+    --section-spacing: calc(var(--ui-spacing) * 2);
+    --heading-spacing: calc(var(--section-spacing) + var(--styleguide-spacing));
+
     background-color: hsl(from var(--base-background-color) h s calc(l - 2)); /* @styleguide-bg */
-    padding: 0;
+    padding: 0 0 var(--section-spacing);
     border-bottom: 1px solid var(--base-border-color);
     border-top: none;
 
-    &:last-child {
-      margin-bottom: 0;
-    }
-
     &.collapsed {
+      padding: 0;
       background-color: var(--base-background-color);
+
+      > :not(.section-heading) {
+        display: none;
+      }
+
       > .section-heading {
-        display: block;
-        margin: 0;
-        padding-bottom: var(--styleguide-spacing);
         color: var(--text-color);
+      }
+
+      .section-toggle {
+        padding-bottom: var(--heading-spacing);
+
         &:hover {
           color: var(--text-color-highlight);
           background-color: var(--background-color-highlight);
@@ -99,24 +106,22 @@
           background-color: var(--base-background-color);
         }
       }
-      > * {
-        display: none;
-      }
     }
-  }
 
-  .section-heading.section-heading {
-    margin: 0;
-    padding: var(--styleguide-spacing) var(--styleguide-spacing) 0 var(--styleguide-spacing);
-    font-weight: normal;
-    font-size: 1.8em;
-    color: var(--text-color-highlight);
+    > .section-heading {
+      margin: 0;
+      padding: 0;
+      font-weight: normal;
+      font-size: 1.8em;
+      color: var(--text-color-highlight);
+    }
   }
 
   .section-toggle {
     display: block;
+    box-sizing: border-box;
     width: 100%;
-    padding: 0;
+    padding: var(--heading-spacing) var(--styleguide-spacing) 0;
     border: 0;
     background: transparent;
     color: inherit;
@@ -126,7 +131,7 @@
 
     &:focus-visible {
       outline: 2px solid var(--accent-indicator-color);
-      outline-offset: 4px;
+      outline-offset: -2px;
     }
   }
 

@@ -62,6 +62,35 @@ describe("Styleguide sections", () => {
     assert.equal(document.activeElement, button);
   });
 
+  it("makes the whole collapsed tile a button and keeps expanded content independent", async () => {
+    createSection();
+    const host = document.createElement("div");
+    host.className = "styleguide";
+    host.style.cssText = "position:fixed;top:10px;left:10px;width:340px;height:200px";
+    const port = document.createElement("main");
+    port.className = "styleguide-sections";
+    host.appendChild(port);
+    port.appendChild(section.element);
+    globalThis.attachToDOM(host);
+
+    const button = section.element.querySelector("button");
+    const box = section.element.getBoundingClientRect();
+    assert.ok(box.width > 0 && box.height > 0);
+    for (const x of [box.left + 2, box.right - 2]) {
+      for (const y of [box.top + 2, box.bottom - 3]) {
+        assert.equal(document.elementFromPoint(x, y), button);
+      }
+    }
+    document.elementFromPoint(box.right - 2, box.bottom - 3).click();
+    await waitForFrames(() => button.getAttribute("aria-expanded") === "true");
+    section.element.querySelector(".section-example").click();
+    assert.equal(section.collapsed, false);
+    assert.equal(document.elementFromPoint(box.left + 2, box.top + 2), button);
+    button.click();
+    await waitForFrames(() => button.getAttribute("aria-expanded") === "false");
+    assert.equal(section.element.getBoundingClientRect().height, box.height);
+  });
+
   it("honors expanded initial state and retains examples between toggles", async () => {
     createSection({ collapsed: false });
     const child = section.element.querySelector(".section-example");
