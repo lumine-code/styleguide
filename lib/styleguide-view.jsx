@@ -80,7 +80,7 @@ module.exports = class StyleguideView {
     this.destroyed = false;
     this.resolvedValuesFrame = new AnimationFrame();
     this.connectionObserver = null;
-    this.connectionDocument = null;
+    this.connectionTarget = null;
     for (const section of this.sections) {
       if (!this.collapsedSections.has(section.name)) {
         section.expand();
@@ -98,10 +98,16 @@ module.exports = class StyleguideView {
       lumine.scrollbars.bindNavigation(this.refs.content, { wheel: true }),
       trackScrollPresentation(this.refs.content),
     );
-    const focusContent = () => this.refs.content.focus({ preventScroll: true });
-    this.element.addEventListener("focus", focusContent);
+    // Keep the pane root neutral so Chromium can retain the examples' layout
+    // without exposing an inactive tab to keyboard or pointer input.
+    this.element.focus = () => {
+      if (this.destroyed || this.element.hasAttribute("data-pane-layout-inactive")) return;
+      this.refs.content.focus({ preventScroll: true });
+    };
     this.disposables.add(
-      new Disposable(() => this.element.removeEventListener("focus", focusContent)),
+      new Disposable(() => {
+        delete this.element.focus;
+      }),
     );
     this.disposables.add(lumine.themes.onDidChangeVariables(() => this.scheduleResolvedValues()));
     this.scheduleResolvedValues();
@@ -125,30 +131,47 @@ module.exports = class StyleguideView {
   disconnectConnectionObserver() {
     this.connectionObserver?.disconnect();
     this.connectionObserver = null;
-    this.connectionDocument = null;
+    this.connectionTarget = null;
   }
 
   scheduleResolvedValues() {
     if (this.destroyed || !this.refs.variables.loaded) return;
     const document = this.element.ownerDocument;
-    if (!this.element.isConnected) {
+    // Measuring a probe inside a skipped subtree forces its layout. Wait for
+    // a reveal only when a theme change actually needs an update.
+    const inactive = this.element.hasAttribute("data-pane-layout-inactive");
+    if (inactive || !this.element.isConnected) {
       this.resolvedValuesFrame.cancel();
-      if (this.connectionDocument === document) return;
+      const target = inactive ? this.element : document;
+      if (this.connectionTarget === target) return;
       this.disconnectConnectionObserver();
       if (!document.defaultView) return;
       const observer = new document.defaultView.MutationObserver(() => {
-        if (this.connectionObserver === observer && this.element.isConnected)
+        if (this.connectionObserver === observer && (inactive || this.element.isConnected))
           this.scheduleResolvedValues();
       });
-      this.connectionDocument = document;
+      this.connectionTarget = target;
       this.connectionObserver = observer;
-      observer.observe(document, { childList: true, subtree: true });
+      observer.observe(
+        target,
+        inactive
+          ? { attributeFilter: ["data-pane-layout-inactive"] }
+          : { childList: true, subtree: true },
+      );
       return;
     }
 
+    // The visibility observer runs after the activation's DOM writes. Apply
+    // the queued theme here so the first frame uses the new swatch labels.
+    const revealed = this.connectionTarget === this.element;
     this.disconnectConnectionObserver();
+    if (revealed) return this.updateResolvedValues();
     this.resolvedValuesFrame.schedule(document.defaultView, () => {
-      if (!this.element.isConnected || this.element.ownerDocument !== document)
+      if (
+        !this.element.isConnected ||
+        this.element.ownerDocument !== document ||
+        this.element.hasAttribute("data-pane-layout-inactive")
+      )
         this.scheduleResolvedValues();
       else this.updateResolvedValues();
     });
@@ -163,6 +186,8 @@ module.exports = class StyleguideView {
   }
 
   didAttachToWindow() {
+    // Adoption can keep the same inactive root but retire its observer's window.
+    this.disconnectConnectionObserver();
     this.scheduleResolvedValues();
   }
 
@@ -202,8 +227,7 @@ module.exports = class StyleguideView {
     return (
       <div
         className="styleguide pane-item native-key-bindings"
-        tabIndex="-1"
-        attributes={{ "data-scrollbar-kind": "panel" }}
+        attributes={{ "data-scrollbar-kind": "panel", "data-retain-pane-layout": "" }}
       >
         <header className="styleguide-header">
           <div className="styleguide-intro">

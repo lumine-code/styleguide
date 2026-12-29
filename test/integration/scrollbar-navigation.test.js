@@ -19,7 +19,7 @@ describe("Styleguide scrollbar navigation", () => {
     assert.equal(content.tabIndex, -1);
     assert.equal(content.getAttribute("data-scroll-hover-scope"), "local");
     const focus = t.mock.method(content, "focus", () => {});
-    view.element.dispatchEvent(new FocusEvent("focus"));
+    view.element.focus();
     assert.deepEqual(globalThis.callArgs(focus), [[{ preventScroll: true }]]);
     const reveal = t.mock.method(lumine.scrollbars, "reveal", () => {});
     lumine.commands.dispatch(content, "core:page-down");
@@ -141,7 +141,7 @@ describe("Styleguide scrollbar navigation", () => {
     const focus = t.mock.method(content, "focus", () => {});
     await view.destroy();
     assert.equal(binding.disposed, true);
-    view.element.dispatchEvent(new FocusEvent("focus"));
+    view.element.focus();
     assert.equal(focus.mock.callCount(), 0);
   });
 });

@@ -17,10 +17,13 @@ module.exports = class StyleguideSection {
   }
 
   render() {
+    // The sections scroll inside the main viewport. Their examples already
+    // use inline gutters. Declare that here so mounting each editor needn't
+    // read the computed overflow of every new ancestor.
     return (
       <section
         className={`bordered${this.collapsed ? " collapsed" : ""}`}
-        dataset={{ name: this.name }}
+        dataset={{ name: this.name, scrollbarLayout: "gutter" }}
       >
         <h2 className="section-heading">
           <button
