@@ -156,7 +156,8 @@
   border-radius: var(--ui-border-radius);
   padding: calc(var(--ui-spacing) / 2);
 
-  lumine-text-editor:not(.is-focused) .line.cursor-line {
+  /* Keep focus changes local to cursor rows, including outside the guide. */
+  lumine-text-editor:not(.is-focused) .cursor-line.line {
     background: transparent;
     box-shadow: none;
   }
