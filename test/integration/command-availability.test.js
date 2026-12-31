@@ -8,7 +8,7 @@ describe("Styleguide example command availability", () => {
     globalThis.attachToDOM(lumine.workspace.getElement());
     const pack = await lumine.packages.activatePackage("styleguide");
     const requireActive = createRequire(path.join(pack.path, "package.json"));
-    const { MenuExample } = requireActive("./lib/interactive-examples.jsx");
+    const { MenuExample } = requireActive("./lib/interactive-examples.js");
     const example = new MenuExample();
     lumine.workspace.getElement().append(example.element);
     const command = "styleguide:choose-menu-example";

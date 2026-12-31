@@ -161,7 +161,7 @@ describe("Styleguide native opening", () => {
     assert.equal(main.importViewRuntime.mock.callCount(), 1);
     const view = await lumine.workspace.open("lumine://styleguide");
     views.push(view);
-    const View = require(path.join(pack.path, "lib/styleguide-view.jsx"));
+    const View = require(path.join(pack.path, "lib/styleguide-view.js"));
     assert.equal(view instanceof View, true);
   });
 
