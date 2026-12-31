@@ -1,6 +1,10 @@
 /** @jsx etch.dom */
 const etch = require("@lumine-code/etch");
 
+// Most examples have a heading and a preview with a native editor. Keep the
+// larger galleries from attaching all their editors in one frame.
+const CHILDREN_PER_FRAME = 7;
+
 module.exports = class StyleguideSection {
   constructor(props, children = []) {
     this.collapsed = props.collapsed ?? true;
@@ -35,7 +39,7 @@ module.exports = class StyleguideSection {
             {this.title}
           </button>
         </h2>
-        {this.loaded ? this.children : []}
+        {this.loaded ? this.children.slice(0, this.initialLimit) : []}
       </section>
     );
   }
@@ -52,6 +56,7 @@ module.exports = class StyleguideSection {
 
     if (children !== undefined) {
       this.children = children;
+      this.initialLimit = undefined;
     }
 
     if (Object.hasOwn(props, "onDidExpandOrCollapseSection")) {
@@ -62,6 +67,7 @@ module.exports = class StyleguideSection {
     if (changed) {
       this.collapsed = props.collapsed;
       this.loaded ||= !this.collapsed;
+      if (!this.collapsed) this.initialLimit = undefined;
     }
     return this.renderUpdate(changed);
   }
@@ -80,15 +86,31 @@ module.exports = class StyleguideSection {
     return this.setCollapsed(false);
   }
 
+  // The parent owns this frame. Once the heading is visible, a user's
+  // collapse or explicit expansion takes priority over further batches.
+  appendInitialChildren() {
+    if (this.destroyed || (this.loaded && (this.collapsed || !this.initialLimit))) return true;
+    const first = !this.loaded;
+    const end = (this.initialLimit ?? 0) + CHILDREN_PER_FRAME;
+    this.initialLimit = end < this.children.length ? end : undefined;
+    this.collapsed = false;
+    this.loaded = true;
+    etch.updateSync(this);
+    if (first) this.onDidExpandOrCollapseSection?.(this);
+    return !this.initialLimit;
+  }
+
   collapse() {
     return this.setCollapsed(true);
   }
 
   setCollapsed(collapsed) {
-    if (this.destroyed || this.collapsed === collapsed) return Promise.resolve();
+    const changed = this.collapsed !== collapsed;
+    if (this.destroyed || (!changed && (collapsed || !this.initialLimit))) return Promise.resolve();
+    if (!collapsed) this.initialLimit = undefined;
     this.collapsed = collapsed;
     this.loaded ||= !collapsed;
-    return this.renderUpdate(true);
+    return this.renderUpdate(changed);
   }
 
   renderUpdate(changed) {

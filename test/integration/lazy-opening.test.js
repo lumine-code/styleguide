@@ -26,6 +26,126 @@ describe("Styleguide native opening", () => {
     return () => resolve(module);
   }
 
+  async function openPopulatingView() {
+    const view = await main.openStyleguideView({ uri: "lumine://styleguide" });
+    views.push(view);
+    view.element.style.cssText = "position:fixed;top:10px;left:10px;width:760px;height:560px";
+    globalThis.attachToDOM(view.element);
+    const port = view.refs.content;
+    await globalThis.waitForFrames(() => port.scrollHeight > port.clientHeight + 600);
+    assert.ok(port.clientHeight > 0);
+    assert.equal(port.getAttribute("aria-busy"), "true");
+    return view;
+  }
+
+  it("exposes the first section before mounting all examples and pauses on a covered tab", async () => {
+    const view = await openPopulatingView();
+    const port = view.refs.content;
+    const count = () => port.querySelectorAll(".example-code lumine-text-editor").length;
+    const initial = count();
+    assert.deepEqual(view.serialize().collapsedSections, []);
+    assert.ok(port.querySelector('[data-name="variables"] [data-var]'));
+    port.scrollTop = 320;
+    view.element.setAttribute("data-pane-layout-inactive", "");
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    assert.equal(count(), initial);
+    view.element.removeAttribute("data-pane-layout-inactive");
+    await globalThis.waitForFrames(() => !port.hasAttribute("aria-busy"));
+    assert.ok(count() > initial);
+    assert.equal(port.scrollTop, 320);
+    assert.ok(view.sections.every((s) => !s.collapsed && !s.element.hidden));
+    assert.deepEqual(view.serialize().collapsedSections, []);
+  });
+
+  it("keeps a user's collapse and cancels pending sections on destruction", async () => {
+    const view = await openPopulatingView();
+    await view.collapseAll();
+    await new Promise(requestAnimationFrame);
+    assert.ok(view.sections.every((s) => s.collapsed && !s.element.hidden));
+    assert.equal(view.refs.content.hasAttribute("aria-busy"), false);
+    assert.deepEqual(
+      view.serialize().collapsedSections,
+      view.sections.map((s) => s.name),
+    );
+    const next = await openPopulatingView();
+    const sections = next.sections.slice();
+    const before = sections.filter((s) => s.loaded).length;
+    await next.destroy();
+    await new Promise(requestAnimationFrame);
+    assert.equal(sections.filter((s) => s.loaded).length, before);
+  });
+
+  for (const reverse of [false, true]) {
+    it(`keeps an early End command${reverse ? " interruptible by a newer scroll" : " at the final section"}`, async () => {
+      const view = await openPopulatingView();
+      const port = view.refs.content;
+      port.focus();
+      await lumine.commands.dispatch(port, "core:move-to-bottom");
+      assert.ok(port.scrollTop > 0);
+      if (reverse) {
+        port.scrollTop = 100;
+        port.dispatchEvent(new Event("scroll"));
+      }
+      await globalThis.waitForFrames(() => !port.hasAttribute("aria-busy"));
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+      if (reverse) assert.equal(port.scrollTop, 100);
+      else assert.ok(Math.abs(port.scrollHeight - port.clientHeight - port.scrollTop) <= 1);
+    });
+  }
+
+  it("keeps a temporary wheel edge independent of End in another view", async () => {
+    const first = await openPopulatingView();
+    const second = await openPopulatingView();
+    const port = first.refs.content;
+    port.scrollTop = port.scrollHeight;
+    const earlierEdge = port.scrollTop;
+    assert.ok(earlierEdge > 0);
+    port.dispatchEvent(new Event("scroll"));
+    await lumine.commands.dispatch(second.refs.content, "core:move-to-bottom");
+    await globalThis.waitForFrames(() => !port.hasAttribute("aria-busy"));
+    assert.ok(port.scrollHeight - port.clientHeight > earlierEdge);
+    assert.equal(port.scrollTop, earlierEdge);
+  });
+
+  it("keeps sections collapsed individually while displaying subsequent examples", async () => {
+    const view = await openPopulatingView();
+    const first = view.refs.variables;
+    await first.collapse();
+    await globalThis.waitForFrames(() => !view.refs.content.hasAttribute("aria-busy"));
+    assert.deepEqual(view.serialize().collapsedSections, ["variables"]);
+    assert.ok(view.sections.every((s) => !s.element.hidden));
+    assert.ok(view.refs.content.querySelector(".example-code lumine-text-editor"));
+  });
+
+  for (const collapse of [true, false]) {
+    it(`${collapse ? "collapses" : "completes"} a partly loaded gallery without replacing its controls`, async () => {
+      const view = await openPopulatingView();
+      const section = view.sections.find((s) => s.name === "select-list");
+      const examples = () => section.element.querySelectorAll(".example-code lumine-text-editor");
+      await globalThis.waitForFrames(() => examples().length > 0);
+      const first = examples()[0];
+      const count = examples().length;
+      assert.equal(section.element.hidden, false);
+      assert.equal(section.collapsed, false);
+      if (collapse) {
+        await section.collapse();
+        assert.deepEqual(view.serialize().collapsedSections, ["select-list"]);
+        await globalThis.waitForFrames(() => !view.refs.content.hasAttribute("aria-busy"));
+        assert.equal(section.collapsed, true);
+        assert.equal(examples().length, count);
+        await section.expand();
+      } else {
+        await view.expandAll();
+      }
+      assert.equal(view.refs.content.hasAttribute("aria-busy"), false);
+      assert.ok(examples().length > count);
+      assert.ok(examples()[0] === first, "the original example must remain mounted");
+      assert.deepEqual(view.serialize().collapsedSections, []);
+    });
+  }
+
   it("retains a synchronous restoration factory", (t) => {
     t.mock.method(main, "importViewRuntime");
     const view = main.createStyleguideView({ uri: "lumine://styleguide" });

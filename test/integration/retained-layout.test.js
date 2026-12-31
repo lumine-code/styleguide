@@ -21,6 +21,7 @@ describe("Styleguide tab changes", () => {
       () => port.querySelector('[data-name="variables"] [data-var="text-color"] .is-value'),
       "the theme values to be visible",
     );
+    await globalThis.waitForFrames(() => !port.hasAttribute("aria-busy"));
   });
 
   it("keeps the first returning frame aligned with the same live examples", async () => {

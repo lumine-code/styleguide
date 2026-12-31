@@ -74,6 +74,10 @@
   overflow: auto;
   will-change: scroll-position;
 
+  &[aria-busy="true"] {
+    overflow-anchor: none;
+  }
+
   & > section.bordered {
     --section-spacing: calc(var(--ui-spacing) * 2);
     --heading-spacing: calc(var(--section-spacing) + var(--styleguide-spacing));

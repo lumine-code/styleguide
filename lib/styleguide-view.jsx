@@ -79,10 +79,17 @@ module.exports = class StyleguideView {
     etch.initialize(this);
     this.destroyed = false;
     this.resolvedValuesFrame = new AnimationFrame();
+    this.sectionFrame = new AnimationFrame();
+    this.pendingSections = new Set();
     this.connectionObserver = null;
     this.connectionTarget = null;
     for (const section of this.sections) {
-      if (!this.collapsedSections.has(section.name)) {
+      if (!this.collapsedSections.size && section !== this.refs.variables) {
+        // The variables gallery fills the initial viewport. Append the
+        // examples below it in reading order, without moving loaded rows.
+        section.element.hidden = true;
+        this.pendingSections.add(section);
+      } else if (!this.collapsedSections.has(section.name)) {
         section.expand();
       } else if (section.name !== "variables" && section.name !== "icons") {
         // Restored code examples can tokenize while the section is closed.
@@ -95,6 +102,7 @@ module.exports = class StyleguideView {
     // and keep it current as the active theme changes or sections expand.
     this.disposables = new CompositeDisposable(
       this.resolvedValuesFrame,
+      this.sectionFrame,
       lumine.scrollbars.bindNavigation(this.refs.content, { wheel: true }),
       trackScrollPresentation(this.refs.content),
     );
@@ -110,7 +118,66 @@ module.exports = class StyleguideView {
       }),
     );
     this.disposables.add(lumine.themes.onDidChangeVariables(() => this.scheduleResolvedValues()));
+    if (this.pendingSections.size) {
+      const port = this.refs.content;
+      port.setAttribute("aria-busy", "true");
+      // The scroll event may arrive after the next section has changed the
+      // extent. Only an explicit End asks to follow the growing document.
+      this.endCommand = lumine.commands.onDidDispatch((event) => {
+        if (event.type === "core:move-to-bottom" && event.currentTarget === port)
+          this.bottomRequest = port.scrollTop;
+      });
+      port.addEventListener("scroll", this.checkEndPosition, { passive: true });
+    }
     this.scheduleResolvedValues();
+  }
+
+  checkEndPosition = () => {
+    if (
+      this.bottomRequest != null &&
+      !this.element.hasAttribute("data-pane-layout-inactive") &&
+      this.refs.content.scrollTop !== this.bottomRequest
+    )
+      this.bottomRequest = null;
+  };
+
+  scheduleSections() {
+    const port = this.refs.content;
+    if (this.destroyed || !port.hasAttribute("aria-busy") || this.sectionFrame.pending) return;
+    const owner = this.element.ownerDocument.defaultView;
+    this.sectionFrame.schedule(owner, () => {
+      if (
+        owner !== this.element.ownerDocument.defaultView ||
+        !this.element.isConnected ||
+        this.element.hasAttribute("data-pane-layout-inactive")
+      )
+        return this.scheduleResolvedValues();
+
+      const section = this.pendingSections.values().next().value;
+      if (!section) {
+        // The last section's native editors measured their rows before this
+        // frame. Respect End during loading unless a newer scroll took over.
+        if (this.bottomRequest != null && port.scrollTop === this.bottomRequest)
+          port.scrollTop = port.scrollHeight;
+        this.exposeRemainingSections();
+        return;
+      }
+      if (section.appendInitialChildren()) this.pendingSections.delete(section);
+      if (this.destroyed) return;
+      section.element.hidden = false;
+      this.scheduleSections();
+    });
+  }
+
+  exposeRemainingSections() {
+    this.sectionFrame.cancel();
+    for (const section of this.pendingSections) section.element.hidden = false;
+    this.pendingSections.clear();
+    this.endCommand?.dispose();
+    this.endCommand = null;
+    this.refs.content.removeEventListener("scroll", this.checkEndPosition);
+    this.bottomRequest = null;
+    this.refs.content.removeAttribute("aria-busy");
   }
 
   destroy() {
@@ -119,6 +186,9 @@ module.exports = class StyleguideView {
     this.disconnectConnectionObserver();
     this.variableMeasurements = null;
     this.disposables?.dispose();
+    this.endCommand?.dispose();
+    this.refs.content.removeEventListener("scroll", this.checkEndPosition);
+    this.pendingSections.clear();
     const destructions = this.sections.map((section) => section.destroy());
     destructions.push(...Array.from(this.examples, (example) => example.destroy()));
     this.examples.clear();
@@ -165,6 +235,7 @@ module.exports = class StyleguideView {
     // the queued theme here so the first frame uses the new swatch labels.
     const revealed = this.connectionTarget === this.element;
     this.disconnectConnectionObserver();
+    this.scheduleSections();
     if (revealed) return this.updateResolvedValues();
     this.resolvedValuesFrame.schedule(document.defaultView, () => {
       if (
@@ -180,7 +251,11 @@ module.exports = class StyleguideView {
   serialize() {
     return {
       deserializer: this.constructor.name,
-      collapsedSections: this.sections.filter((s) => s.collapsed).map((s) => s.name),
+      collapsedSections: this.sections
+        .filter(
+          (section) => section.collapsed && (section.loaded || !this.pendingSections.has(section)),
+        )
+        .map((section) => section.name),
       uri: this.uri,
     };
   }
@@ -188,6 +263,7 @@ module.exports = class StyleguideView {
   didAttachToWindow() {
     // Adoption can keep the same inactive root but retire its observer's window.
     this.disconnectConnectionObserver();
+    this.sectionFrame.cancel();
     this.scheduleResolvedValues();
   }
 
@@ -216,10 +292,12 @@ module.exports = class StyleguideView {
   }
 
   expandAll() {
+    this.exposeRemainingSections();
     return Promise.all(this.sections.map((section) => section.expand()));
   }
 
   collapseAll() {
+    this.exposeRemainingSections();
     return Promise.all(this.sections.map((section) => section.collapse()));
   }
 

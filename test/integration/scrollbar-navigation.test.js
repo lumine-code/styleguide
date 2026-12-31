@@ -97,6 +97,7 @@ describe("Styleguide scrollbar navigation", () => {
     const port = view.refs.content;
     await conditionPromise(
       () =>
+        !port.hasAttribute("aria-busy") &&
         port.querySelector("textarea.input-textarea")?.offsetHeight > 0 &&
         port.querySelector("lumine-panel.modal")?.offsetHeight > 0,
     );
