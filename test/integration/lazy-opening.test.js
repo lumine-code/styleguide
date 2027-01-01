@@ -38,6 +38,44 @@ describe("Styleguide native opening", () => {
     return view;
   }
 
+  it("sizes the new source editors before publishing the height of a section", async (t) => {
+    const seen = new Set(),
+      partial = [];
+    const observer = new ResizeObserver((entries) => {
+      for (const { target, contentRect } of entries) {
+        if (
+          !contentRect.width ||
+          !contentRect.height ||
+          target.hidden ||
+          target.classList.contains("collapsed")
+        )
+          continue;
+        for (const editor of target.querySelectorAll(".example-code lumine-text-editor")) {
+          if (seen.has(editor) || !editor.clientWidth) continue;
+          seen.add(editor);
+          if (!editor.offsetHeight) partial.push(target.dataset.name);
+        }
+      }
+    });
+    t.after(() => observer.disconnect());
+    const errors = [];
+    const onError = ({ message }) => {
+      if (/ResizeObserver/.test(message)) errors.push(message);
+    };
+    window.addEventListener("error", onError);
+    t.after(() => window.removeEventListener("error", onError));
+    const guide = await openPopulatingView();
+    for (const section of guide.sections) observer.observe(section.element);
+    await globalThis.waitForFrames(() => !guide.refs.content.hasAttribute("aria-busy"), {
+      description: "the last sized gallery",
+    });
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    assert.ok(seen.size > 25, "the size observer saw the real code examples");
+    assert.deepEqual(partial, [], errors.length + " resize errors");
+    assert.equal(errors.length, 0);
+  });
+
   it("exposes the first section before mounting all examples and pauses on a covered tab", async () => {
     const view = await openPopulatingView();
     const port = view.refs.content;
